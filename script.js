@@ -46,10 +46,9 @@
 
   // Yurisaki 输入框
   yurisakiCode.addEventListener('input', () => {
-    // 只允许字母和数字
+    // 只允许字母和数字，不限制长度
     yurisakiCode.value = yurisakiCode.value
-      .replace(/[^A-Za-z0-9]/g, '')
-      .slice(0, 6);
+      .replace(/[^A-Za-z0-9]/g, '');
   });
 
   // 回车直接获取
