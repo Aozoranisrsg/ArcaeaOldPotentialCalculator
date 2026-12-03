@@ -45,10 +45,10 @@
   });
 
   // Yurisaki 输入框
+  // 允许粘贴三种内容：短码(OITNXv) / 完整地址(https://aya.yurisaki.top/fs/export/*.zip) /
+  // 机器人回复的整段消息。这里只清理空白与控制字符，合法性交给 parseYurisakiInput 判断。
   yurisakiCode.addEventListener('input', () => {
-    // 只允许字母和数字，不限制长度
-    yurisakiCode.value = yurisakiCode.value
-      .replace(/[^A-Za-z0-9]/g, '');
+    yurisakiCode.value = yurisakiCode.value.replace(/[\s"'<>`]/g, '');
   });
 
   // 回车直接获取
@@ -121,15 +121,61 @@
     renderResult(result, fileName);
   }
 
+  // ---------- Yurisaki 输入解析 ----------
+
+  // 短码 / 完整地址 / 整段消息 → { mode: 'code' | 'file', value } 或 null
+  function parseYurisakiInput(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return null;
+
+    // 1) 文本里含完整地址（用户可能把整段消息一起粘进来）
+    const urlMatch = text.match(/https?:\/\/[^\s"'<>]+/i);
+
+    if (urlMatch) {
+      let u;
+      try { u = new URL(urlMatch[0]); } catch (_) { return null; }
+      if (u.protocol !== 'https:') return null;
+
+      // aya.yurisaki.top/fs/export/<文件名>.zip → 只取文件名
+      if (u.hostname === 'aya.yurisaki.top') {
+        const m = u.pathname.match(/^\/fs\/export\/([A-Za-z0-9._-]+)\.zip$/);
+        return m ? { mode: 'file', value: m[1] } : null;
+      }
+
+      // u.yurisaki.top/<短码>
+      if (u.hostname === 'u.yurisaki.top') {
+        const c = u.pathname.replace(/^\/+/, '');
+        return /^[A-Za-z0-9]+$/.test(c) ? { mode: 'code', value: c } : null;
+      }
+
+      return null;
+    }
+
+    // 2) 纯短码
+    if (/^[A-Za-z0-9]+$/.test(text)) {
+      return { mode: 'code', value: text };
+    }
+
+    // 3) 不含地址的整段消息：取结尾的字母数字串（如 “……地址：OITNXv”）
+    const tail = text.match(/([A-Za-z0-9]{4,})\s*$/);
+    if (tail) return { mode: 'code', value: tail[1] };
+
+    return null;
+  }
+
   // ---------- Yurisaki 导出码 ----------
 
   async function fetchYurisakiData() {
     clearResultAndError();
 
-    const code = yurisakiCode.value.trim();
+    const parsed = parseYurisakiInput(yurisakiCode.value);
 
-    if (!/^[A-Za-z0-9]+$/.test(code)) {
-      showYurisakiStatus('请输入正确的字母数字导出码', true);
+    if (!parsed) {
+      showYurisakiStatus(
+        '无法识别：请输入导出码，或粘贴 Yurisaki 导出的完整地址',
+        true
+      );
+      return;
     }
 
     setYurisakiLoading(true);
@@ -137,7 +183,8 @@
 
     try {
       const url =
-        YURISAKI_PROXY + '?code=' + encodeURIComponent(code);
+        YURISAKI_PROXY + '?' +
+        parsed.mode + '=' + encodeURIComponent(parsed.value);
 
       const response = await fetch(url);
 
