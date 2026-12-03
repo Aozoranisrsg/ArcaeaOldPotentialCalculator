@@ -147,7 +147,8 @@
 </div>
 
 
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<!-- JSZip 3.10.1（自托管）。原先从 cdn.jsdelivr.net 加载，但本机回环代理/离线网络会导致加载失败，故改为同源引用 -->
+<script src="jszip.min.js"></script>
 <script src="script.js"></script>
 
 <footer class="site-footer">
