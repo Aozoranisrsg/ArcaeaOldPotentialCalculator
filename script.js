@@ -76,49 +76,303 @@
     errorMsg.style.display = 'block';
   }
 
-  // ---------- 本地 CSV 文件处理 ----------
+  // ============================================================
+  //  报错文案总表
+  //  ★ 要手动修改任何报错文字，只改这一个对象即可，无需翻找代码 ★
+  //  约定格式：一句话说明 + 「解决方法：……」收尾
+  // ============================================================
+  const MSG = {
 
-  function handleFile(file) {
-    clearResultAndError();
+    // ---------- 本地文件（显示在页面顶部 ⚠ 横幅）----------
 
-    if (!file.name.toLowerCase().endsWith('.csv')) {
-      showError('请选择 .csv 文件');
-      return;
+    fileBadType:
+      '不支持的文件格式。请拖入 Yurisaki 导出的整个 .zip 压缩包，或解压后拖入其中的 best_scores.csv 。',
+
+    zipTooBig:
+      '压缩包太大（超过 50 MB）。请确认拖入的是 Yurisaki 导出的成绩压缩包，它不会有这么大。',
+
+    fileReadFailed:
+      '读取文件时出错。请确认文件没有被其他程序占用，或重新下载压缩包。',
+
+    csvNoData:
+      'best_scores.csv 文件内没有成绩数据。请确认拖入了正确的 best_scores.csv，并检查 CSV 中是否有成绩数据（可以使用 Excel 打开）。如果确实没有成绩数据，请尝试更新成绩并重新导出',
+
+    csvMissingCols: cols =>
+      'best_scores.csv 文件缺少必要的列：' + cols + '。请确认拖入了真实的 best_scores.csv ，并确认使用了 Yurisaki 导出的原始文件，不要手动修改。',
+
+    zipNoLib:
+      '解压组件加载失败。请按 Ctrl+F5 刷新页面后重试。如果还不行，请将压缩包解压，只拖入 best_scores.csv。',
+
+    zipBroken:
+      '无法打开压缩包，文件可能已损坏。请尝试重新下载压缩包；或解压后拖入其中的 best_scores.csv。',
+
+    zipNoEntry:
+      '压缩包内未找到 best_scores.csv。请确认拖入的是 Yurisaki 导出的整个压缩包（里面应有三个 CSV文件）。',
+
+    zipEntryReadFailed:
+      '无法读取压缩包内的 best_scores.csv 文件。请尝试重新下载压缩包；或解压后拖入其中的 best_scores.csv。',
+
+    zipEntryEmpty:
+      'best_scores.csv 是空文件。请尝试更新成绩后重新导出。',
+
+    // ---------- 在线获取（显示在 Yurisaki 面板）----------
+
+    inputUnrecognized:
+      '不要输入奇怪的东西哦。请输入 Yurisaki 回复的导出地址或网址，也可以将整段回复粘贴进来，工具会自己识别。',
+
+    netFailed:
+      '无法连接成绩服务。请检查网络或代理是否正常。也可以选择先下载压缩包再拖入。',
+
+    emptyResponse:
+      'Yurisaki 返回了一个空文件。请尝试获取新的导出地址或网址。',
+
+    // Worker 返回的英文错误 → 中文（数组顺序有意义，先匹配到的胜出）
+    workerRules: [
+      [/^Origin not allowed: null/i,
+        '此页面没有权限访问成绩服务。请从 https:// 开头的网址打开工具，不要双击本地 HTML 文件。'],
+      [/^Origin not allowed:/i,
+        '当前站点没有被授权。如果你自己部署了服务，请把域名加入白名单。'],
+      [/^Invalid code$/i,
+        '不要输入太长的内容哦。请尝试只输入导出地址或网址。'],
+      [/^Invalid file token$/i,
+        '这个地址不像 Yurisaki 导出的文件。请确认复制的是以 .zip 结尾的完整下载地址。'],
+      [/^Missing code or file$/i,
+        '没有收到导出地址或网址。请确认输入了导出地址或网址。'],
+      [/^(Redirect without Location|Unexpected redirect|Too many redirects)/i,
+        'Yurisaki 的下载地址跳转异常，可能刚改过结构。请稍等再试。如果一直失败，请尝试下载压缩包后直接拖入。'],
+      [/^Upstream fetch failed$/i,
+        '成绩服务暂时连不上 Yurisaki。请稍等再试，或尝试下载压缩包后直接拖入。'],
+      [/^Method Not Allowed$/i,
+        '请求方式不对。请刷新页面后重试。'],
+    ],
+
+    // 没匹配到 Worker 文案时的兜底（按 HTTP 状态码）
+    status400:
+      '成绩服务拒绝了这次请求。请稍等再试。如果一直失败，请尝试下载压缩包后直接拖入。',
+
+    status404:
+      '找不到对应的成绩文件，请确认输入了真实正确的导出地址或网址。',
+
+    status5xx:
+      '成绩服务暂时出错。请稍等再试。如果一直失败，请尝试下载压缩包后直接拖入。',
+
+    statusOther: code =>
+      '成绩服务返回了错误（代码 ' + code + '）。请稍等再试。如果一直失败，请尝试下载压缩包后直接拖入。',
+
+    // ---------- 其他 ----------
+
+    unknown:
+      '处理时出错了。解决方法：刷新页面后重试，或重新下载成绩文件。',
+
+    copyFailed:
+      '复制失败。解决方法：手动拖选结果文字复制。',
+  };
+
+  // 我们自己的报错都是中文且已带"解决方法"；浏览器抛的英文异常换成玩家能看懂的话
+  function friendly(err) {
+    const msg = (err && err.message) || '';
+
+    if (/[\u4e00-\u9fa5]/.test(msg)) return msg;
+
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+      return MSG.netFailed;
     }
 
-    const reader = new FileReader();
+    return MSG.unknown;
+  }
 
-    reader.onload = e => {
-      try {
-        const text = e.target.result.replace(/^\uFEFF/, '');
-        processCSVText(text, file.name);
-      } catch (err) {
-        showError('解析失败：' + err.message);
+  function friendlyWorkerError(text, status) {
+    const t = String(text || '').trim();
+
+    for (const [re, msg] of MSG.workerRules) {
+      if (re.test(t)) return msg;
+    }
+
+    if (status === 400) return MSG.status400;
+    if (status === 404) return MSG.status404;
+    if (status >= 500) return MSG.status5xx;
+
+    return MSG.statusOther(status);
+  }
+
+  // ---------- 本地文件处理：.csv / Yurisaki 导出的 .zip ----------
+
+  const MAX_ZIP_BYTES = 50 * 1024 * 1024; // 50 MB，避免超大压缩包把页面卡死
+
+  async function handleFile(file) {
+    clearResultAndError();
+
+    const name = (file.name || '').toLowerCase();
+
+    try {
+      // 1) Yurisaki 导出的整包：自动从中提取 best_scores.csv
+      if (name.endsWith('.zip')) {
+        if (file.size > MAX_ZIP_BYTES) {
+          showError(MSG.zipTooBig);
+          return;
+        }
+
+        const text = await extractBestScoresFromZip(file);
+
+        // 压缩包文件名里带导出时间：Aozoranisrsg-2026-12-02-22-31-11.zip
+        await processCSVText(text, file.name, file.name);
+        return;
       }
-    };
 
-    reader.onerror = () => showError('读取文件失败');
+      // 2) 单个 CSV
+      if (name.endsWith('.csv')) {
+        const text = await readFileAsText(file);
+        await processCSVText(text, file.name);
+        return;
+      }
 
-    reader.readAsText(file, 'UTF-8');
+      showError(MSG.fileBadType);
+
+    } catch (err) {
+      showError(friendly(err));
+    }
+  }
+
+  function readFileAsText(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+
+      reader.onload = e => {
+        resolve(String(e.target.result).replace(/^\uFEFF/, ''));
+      };
+
+      reader.onerror = () => reject(new Error(MSG.fileReadFailed));
+
+      reader.readAsText(file, 'UTF-8');
+    });
+  }
+
+  // ---------- 曲目元数据（曲名） ----------
+  // 由游戏 songlist 生成的静态表：
+  // { [songId]: { en, ja?, "zh-Hans"?, "zh-Hant"?, ko?, d?: { [难度序号]: 专属曲名 } } }
+
+  let songMeta = {};
+  let songMetaPromise = null;
+
+  function loadSongMeta() {
+    if (songMetaPromise) return songMetaPromise;
+
+    // songs.js 由 <script> 标签在 script.js 之前加载，已挂到 window.AOPC_SONGS
+    // 这里保留 Promise 接口，调用方照常 await（双击 file:// 打开时同样可用）
+    songMetaPromise = Promise.resolve()
+      .then(() => {
+        const data = window.AOPC_SONGS;
+
+        if (!data) {
+          throw new Error('songs.js 未加载');
+        }
+
+        songMeta = data;
+
+        return songMeta;
+      })
+      .catch(err => {
+        // 拿不到曲名表不影响算分，只是退回显示 SongId
+        console.warn('[AOPC] 曲名表未加载，曲名将显示 SongId', err);
+        songMeta = {};
+        return songMeta;
+      });
+
+    return songMetaPromise;
+  }
+
+  // 难度专属曲名优先
+  // 例：PRAGMATISM 的 BYD 难度叫 PRAGMATISM -RESURRECTION-
+  function songTitle(songId, difficulty) {
+    const m = songMeta[songId];
+
+    if (!m) return songId;
+
+    const diffTitle = m.d && m.d[String(difficulty)];
+
+    return diffTitle || m.en || songId;
+  }
+
+  // 外文名（英文名下方那行）
+  // 只取真正的非 ASCII 名称：songlist 里 zh-Hans / ko 有不少只是罗马音转写
+  // （如 Anökumene → Anokumene、ω4 → w4），显示出来是噪音，一律跳过
+  function songSubtitle(songId) {
+    const m = songMeta[songId];
+
+    if (!m) return '';
+
+    const en = m.en || '';
+
+    const candidates = [m.ja, m['zh-Hans'], m['zh-Hant'], m.ko, m.kr];
+
+    for (const c of candidates) {
+      if (!c || c === en) continue;
+
+      // 纯 ASCII 的多半是转写，不是真外文名
+      if (!/[^\x00-\x7F]/.test(c)) continue;
+
+      return c;
+    }
+
+    return '';
   }
 
   // ---------- 统一 CSV 处理入口 ----------
   // 本地上传和 Yurisaki 获取最终都走这里
 
-  function processCSVText(text, fileName) {
+  async function processCSVText(text, fileName, exportFileName) {
     text = text.replace(/^\uFEFF/, '');
+
+    // 曲名表是静态资源，先确保就绪；失败也不阻断流程
+    await loadSongMeta();
 
     const rows = parseCSV(text);
 
     if (rows.length === 0) {
-      throw new Error('CSV 文件为空或格式不正确');
+      throw new Error(MSG.csvNoData);
     }
 
     validateColumns(rows[0]);
 
     const result = computeOldPtt(rows);
 
-    renderResult(result, fileName);
+    renderResult(result, fileName, exportFileName);
+  }
+
+  // ---------- 导出时间 ----------
+
+  // 从导出包文件名里取出导出时间
+  // 例：Aozoranisrsg-2026-12-02-22-31-11.zip → "2026-12-02 22:31"
+  function parseExportTime(fileName) {
+    if (!fileName) return null;
+
+    const m = String(fileName).match(
+      /(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})/
+    );
+
+    if (!m) return null;
+
+    const y = +m[1];
+    const mo = +m[2];
+    const d = +m[3];
+    const h = +m[4];
+    const mi = +m[5];
+    const s = +m[6];
+
+    // 用 Date 往返校验：顺便排除 2026-02-31 这类不存在的日期
+    const dt = new Date(y, mo - 1, d, h, mi, s);
+
+    if (
+      dt.getFullYear() !== y || dt.getMonth() !== mo - 1 ||
+      dt.getDate() !== d || dt.getHours() !== h ||
+      dt.getMinutes() !== mi || dt.getSeconds() !== s
+    ) {
+      return null;
+    }
+
+    const pad = n => String(n).padStart(2, '0');
+
+    return `${y}-${pad(mo)}-${pad(d)} ${pad(h)}:${pad(mi)}`;
   }
 
   // ---------- Yurisaki 输入解析 ----------
@@ -171,15 +425,15 @@
     const parsed = parseYurisakiInput(yurisakiCode.value);
 
     if (!parsed) {
-      showYurisakiStatus(
-        '无法识别：请输入导出码，或粘贴 Yurisaki 导出的完整地址',
-        true
-      );
+      showYurisakiStatus(MSG.inputUnrecognized, true);
       return;
     }
 
     setYurisakiLoading(true);
     showYurisakiStatus('正在从 Yurisaki 获取成绩……', false);
+
+    // 本次导出包的文件名（用于显示导出时间）；拿不到时为 null
+    let exportFileName = null;
 
     try {
       const url =
@@ -195,26 +449,24 @@
           message = (await response.text()).trim();
         } catch (_) {}
 
-        if (response.status === 400) {
-          throw new Error('导出码无效或格式不正确');
-        }
-
-        if (response.status === 404) {
-          throw new Error('找不到对应的成绩导出文件');
-        }
-
         throw new Error(
-          message || `服务器请求失败（HTTP ${response.status}）`
+          friendlyWorkerError(message, response.status)
         );
       }
 
       const contentType = response.headers.get('Content-Type') || '';
 
+      // Worker 会把实际文件名放进 X-Export-File（需在 Worker 里 Expose 才能读到）
+      // 读不到时退回：直链模式下文件名本来就在用户输入里
+      exportFileName =
+        response.headers.get('X-Export-File') ||
+        (parsed.mode === 'file' ? parsed.value + '.zip' : null);
+
       // Worker 正常情况下应该返回 ZIP
       const blob = await response.blob();
 
       if (blob.size === 0) {
-        throw new Error('Yurisaki 返回了空文件');
+        throw new Error(MSG.emptyResponse);
       }
 
       showYurisakiStatus('正在读取成绩 ZIP……', false);
@@ -223,9 +475,10 @@
 
       showYurisakiStatus('正在计算旧版潜力值……', false);
 
-      processCSVText(
+      await processCSVText(
         bestScoresText,
-        'Yurisaki 导出的 best_scores.csv'
+        'Yurisaki 导出的 best_scores.csv',
+        exportFileName
       );
 
       showYurisakiStatus('获取成功 ✓', false);
@@ -233,10 +486,7 @@
     } catch (err) {
       console.error('Yurisaki 获取失败:', err);
 
-      showYurisakiStatus(
-        '获取失败：' + (err.message || '未知错误'),
-        true
-      );
+      showYurisakiStatus('获取失败：' + friendly(err), true);
     } finally {
       setYurisakiLoading(false);
     }
@@ -246,7 +496,7 @@
 
   async function extractBestScoresFromZip(blob) {
     if (typeof JSZip === 'undefined') {
-      throw new Error('JSZip 加载失败，请刷新页面后重试');
+      throw new Error(MSG.zipNoLib);
     }
 
     let zip;
@@ -255,7 +505,7 @@
       zip = await JSZip.loadAsync(blob);
     } catch (err) {
       console.error('ZIP 解压失败:', err);
-      throw new Error('Yurisaki 返回的文件不是有效的 ZIP');
+      throw new Error(MSG.zipBroken);
     }
 
     let bestScoresFile = null;
@@ -276,24 +526,23 @@
     });
 
     if (!bestScoresFile) {
-      throw new Error(
-        'ZIP 中没有找到 best_scores.csv'
-      );
+      throw new Error(MSG.zipNoEntry);
     }
+
+    let text;
 
     try {
-      const text = await bestScoresFile.async('text');
-
-      if (!text.trim()) {
-        throw new Error('best_scores.csv 为空');
-      }
-
-      return text;
-
+      text = await bestScoresFile.async('text');
     } catch (err) {
       console.error('读取 best_scores.csv 失败:', err);
-      throw new Error('无法读取 ZIP 中的 best_scores.csv');
+      throw new Error(MSG.zipEntryReadFailed);
     }
+
+    if (!text.trim()) {
+      throw new Error(MSG.zipEntryEmpty);
+    }
+
+    return text;
   }
 
   // ---------- Yurisaki 状态显示 ----------
@@ -407,9 +656,7 @@
     const missing = required.filter(c => !(c in row));
 
     if (missing.length > 0) {
-      throw new Error(
-        '缺少必要列：' + missing.join(', ')
-      );
+      throw new Error(MSG.csvMissingCols(missing.join('、')));
     }
   }
 
@@ -443,6 +690,8 @@
 
       scores.push({
         songId,
+        songName: songTitle(songId, difficulty),
+        songNameAlt: songSubtitle(songId),
         difficulty,
         score,
         constant,
@@ -542,9 +791,382 @@
     return n.toLocaleString('en-US');
   }
 
+  // ===== b30 图片导出 START（放弃功能时整段删除本区块及其下方 END 之间）=====
+
+  // ---------- b30 图片导出（卡片版 3×10）----------
+
+  // 与 style.css 里的 .diff-* 完全对应，改颜色时两边一起改
+  const DIFF_HEX = {
+    'diff-0': '#5e9fbd',
+    'diff-1': '#6aa276',
+    'diff-2': '#8d76a7',
+    'diff-3': '#ad6970',
+    'diff-4': '#6f6a91',
+    'diff-inscribed': '#566a9a'
+  };
+
+  const IMG_W = 1200;      // 逻辑宽度
+  const IMG_H = 1900;      // 逻辑高度
+  const IMG_SCALE = 2;     // 实际导出 2400×3800
+
+  const IMG_COLS = 3;      // 每行卡片数
+  const IMG_ROWS = 10;     // 共 10 行 → 3×10 = 30 首
+
+  const GRID_PAD = 56;     // 左右页边距
+  const GRID_GAP_X = 16;   // 卡片横向间距
+  const GRID_GAP_Y = 14;   // 卡片纵向间距
+  const GRID_TOP = 312;    // 网格起始 y（顶部多了一行「生成时间」，这里下移）
+
+  const CARD_W = Math.round(
+    (IMG_W - GRID_PAD * 2 - GRID_GAP_X * (IMG_COLS - 1)) / IMG_COLS
+  );
+  const CARD_H = Math.round(
+    (IMG_H - GRID_TOP - 98 - GRID_GAP_Y * (IMG_ROWS - 1)) / IMG_ROWS
+  );
+
+  const CARD_PAD = 12;
+
+  // 超长文本截断加省略号
+  function fitText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+
+    let s = String(text);
+
+    while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) {
+      s = s.slice(0, -1);
+    }
+
+    return s + '…';
+  }
+
+  // ---------- 曲绘雪碧图 ----------
+  // 626 张曲绘拼成一张 jackets.jpg（64px 一格），一次加载、全局复用
+  // 曲绘都是 lowiro 的资产，仅作小尺寸引用；拿不到就退回占位方块
+
+  let jacketSprite = null;
+  let jacketSpritePromise = null;
+
+  function spriteMeta() {
+    const meta = (window.AOPC_SONGS || {})['$meta'];
+
+    return (meta && meta.sprite) || null;
+  }
+
+  function loadJacketSprite() {
+    if (jacketSpritePromise) return jacketSpritePromise;
+
+    const sp = spriteMeta();
+
+    // file:// 双击打开时，本地图片会让画布进入「污染」状态，toBlob 直接抛错
+    // 与其让整个导出失败，不如这种场景干脆不画曲绘
+    if (!sp || location.protocol === 'file:') {
+      jacketSpritePromise = Promise.resolve(null);
+      return jacketSpritePromise;
+    }
+
+    jacketSpritePromise = new Promise(resolve => {
+      const img = new Image();
+
+      img.onload = () => {
+        jacketSprite = img;
+        resolve(img);
+      };
+
+      img.onerror = () => {
+        console.warn('[AOPC] 曲绘雪碧图加载失败，将使用占位方块');
+        resolve(null);
+      };
+
+      img.src = sp.file;
+    });
+
+    return jacketSpritePromise;
+  }
+
+  // 取某首歌某个难度在雪碧图里的位置；难度专属曲绘优先
+  function jacketSpec(songId, difficulty) {
+    const sp = spriteMeta();
+    const m = songMeta[songId];
+
+    if (!jacketSprite || !sp || !m || !m.j) return null;
+
+    const key = String(difficulty);
+    const cell = m.j[key] !== undefined ? m.j[key] : m.j.b;
+
+    if (cell === undefined || cell === null) return null;
+
+    return {
+      img: jacketSprite,
+      sx: (cell % sp.cols) * sp.cell,
+      sy: Math.floor(cell / sp.cols) * sp.cell,
+      sw: sp.cell,
+      sh: sp.cell
+    };
+  }
+
+  // 画曲绘：spec 存在就画雪碧图切片，否则画菱形占位
+  function drawJacket(ctx, x, y, size, spec) {
+    if (spec && spec.img) {
+      ctx.drawImage(
+        spec.img,
+        spec.sx, spec.sy, spec.sw, spec.sh,
+        x, y, size, size
+      );
+    } else {
+      ctx.fillStyle = '#dfe3e3';
+      ctx.fillRect(x, y, size, size);
+
+      // 菱形占位标记（沿用站点的菱形视觉语言）
+      const cx = x + size / 2;
+      const cy = y + size / 2;
+      const r = size * 0.17;
+
+      ctx.strokeStyle = 'rgba(112,105,151,.38)';
+      ctx.lineWidth = 1;
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx, cy + r);
+      ctx.lineTo(cx - r, cy);
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(72,70,96,.18)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+  }
+
+  async function renderB30Image(result, exportTime) {
+    const { b30, oldPtt, b30Sum } = result;
+
+    // 曲绘雪碧图要先加载好才能画（拿不到就用占位方块，不阻断导出）
+    await loadJacketSprite();
+
+    const canvas = document.createElement('canvas');
+    canvas.width = IMG_W * IMG_SCALE;
+    canvas.height = IMG_H * IMG_SCALE;
+
+    const ctx = canvas.getContext('2d');
+    ctx.scale(IMG_SCALE, IMG_SCALE);
+
+    const PAD = GRID_PAD;
+    const RIGHT = IMG_W - PAD;
+    const SANS = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
+    const MONO = 'Consolas, "SF Mono", monospace';
+
+    // ---------- 背景 ----------
+    ctx.fillStyle = '#e9eded';
+    ctx.fillRect(0, 0, IMG_W, IMG_H);
+
+    // ---------- 顶部 ----------
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = '#706b98';
+    ctx.font = '700 13px ' + SANS;
+    ctx.fillText('旧版潜力值', PAD, 82);
+
+    ctx.fillStyle = '#45445d';
+    ctx.font = '200 84px ' + SANS;
+    ctx.fillText((Math.floor(oldPtt * 100) / 100).toFixed(2), PAD - 4, 176);
+
+    ctx.fillStyle = '#77778a';
+    ctx.font = '14px ' + MONO;
+    ctx.fillText(oldPtt.toFixed(6), PAD, 210);
+
+    const generatedAt =
+      new Date().toLocaleString('zh-CN', { hour12: false });
+
+    let infoY = 238;
+
+    if (exportTime) {
+      ctx.fillStyle = '#a2a3af';
+      ctx.font = '14px ' + SANS;
+      ctx.fillText('数据导出时间 ' + exportTime, PAD, infoY);
+      infoY += 24;
+    }
+
+    ctx.fillStyle = '#a2a3af';
+    ctx.font = '14px ' + SANS;
+    ctx.fillText('生成时间 ' + generatedAt, PAD, infoY);
+
+    // 分隔线
+    ctx.fillStyle = 'rgba(72,70,96,.18)';
+    ctx.fillRect(PAD, 284, IMG_W - PAD * 2, 1);
+
+    // ---------- 卡片网格 ----------
+    const JACKET = CARD_H - CARD_PAD * 2;          // 曲绘边长（正方形）
+    const TEXT_X_OFF = CARD_PAD + JACKET + 12;     // 文字区左偏移
+    const TEXT_W = CARD_W - TEXT_X_OFF - CARD_PAD; // 文字区可用宽度
+
+    for (let i = 0; i < IMG_COLS * IMG_ROWS; i++) {
+      const item = b30[i];
+      if (!item) continue;
+
+      const col = i % IMG_COLS;
+      const row = Math.floor(i / IMG_COLS);
+
+      const x = PAD + col * (CARD_W + GRID_GAP_X);
+      const y = GRID_TOP + row * (CARD_H + GRID_GAP_Y);
+
+      const rank = i + 1;
+      const isR10 = rank <= 10;
+      const diffColor =
+        DIFF_HEX[diffClass(item.difficulty, item.songId)] || '#6f6a91';
+
+      // 卡片底
+      ctx.fillStyle = isR10 ? '#f0eef7' : '#f4f6f5';
+      ctx.fillRect(x, y, CARD_W, CARD_H);
+
+      // 左侧难度色条
+      ctx.fillStyle = diffColor;
+      ctx.fillRect(x, y, 4, CARD_H);
+
+      // 卡片描边
+      ctx.strokeStyle = 'rgba(72,70,96,.18)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, CARD_W - 1, CARD_H - 1);
+
+      // 曲绘（拿不到就画占位）
+      drawJacket(
+        ctx, x + CARD_PAD, y + CARD_PAD, JACKET,
+        jacketSpec(item.songId, item.difficulty)
+      );
+
+      const tx = x + TEXT_X_OFF;
+
+      // 排名（右上）
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'right';
+      ctx.font = '700 12px ' + MONO;
+      ctx.fillStyle = isR10 ? '#706b98' : '#a2a3af';
+      ctx.fillText('#' + String(rank).padStart(2, '0'), x + CARD_W - CARD_PAD, y + 26);
+
+      // 曲名：一行放得下就用 15px；放不下换成 13px 两行，尽量显示完整
+      ctx.textAlign = 'left';
+      ctx.fillStyle = item.isClear ? '#45445d' : '#8b8a9c';
+
+      // 曲名：英文名一行；有外文名则在下方补一行小字，两者都超长截断
+      ctx.textAlign = 'left';
+      ctx.font = '15px ' + SANS;
+      ctx.fillStyle = item.isClear ? '#45445d' : '#8b8a9c';
+      ctx.fillText(
+        fitText(ctx, item.songName || item.songId, TEXT_W - 34),
+        tx, y + 25
+      );
+
+      if (item.songNameAlt) {
+        // 第二行没有排名占位，可以用满整条文字宽度
+        ctx.fillStyle = '#9a99a8';
+        ctx.font = '12px ' + SANS;
+        ctx.fillText(
+          fitText(ctx, item.songNameAlt, TEXT_W),
+          tx, y + 40
+        );
+      }
+
+      // 难度标签
+      const tagW = 38;
+      const tagH = 16;
+      const tagY = y + 46;
+
+      ctx.fillStyle = diffColor;
+      ctx.fillRect(tx, tagY, tagW, tagH);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 10px ' + MONO;
+      ctx.textAlign = 'center';
+      ctx.fillText(diffName(item.difficulty, item.songId), tx + tagW / 2, tagY + 12);
+
+      // 定数
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#77778a';
+      ctx.font = '12px ' + MONO;
+      ctx.fillText(item.constant.toFixed(1), tx + tagW + 8, tagY + 12);
+
+      // 分数（主视觉）
+      ctx.fillStyle = '#45445d';
+      ctx.font = '700 22px ' + MONO;
+      ctx.fillText(fmtScore(item.score), tx, y + 88);
+
+      // 底部一行：旧版（主） / 新版（对照）
+      ctx.textAlign = 'left';
+
+      const LABEL_W = 30;
+
+      ctx.fillStyle = '#b9b8c8';
+      ctx.font = '12px ' + SANS;
+      ctx.fillText('旧版', tx, y + 111);
+
+      ctx.fillStyle = '#706b98';
+      ctx.font = '700 15px ' + MONO;
+      ctx.fillText(item.oldPotential.toFixed(4), tx + LABEL_W, y + 111);
+
+      const oldW = ctx.measureText(item.oldPotential.toFixed(4)).width;
+
+      ctx.fillStyle = '#c2c1cf';
+      ctx.font = '12px ' + SANS;
+      ctx.fillText('新版', tx + LABEL_W + oldW + 14, y + 111);
+
+      ctx.fillStyle = '#a2a3af';
+      ctx.font = '12px ' + MONO;
+      ctx.fillText(
+        item.newPotential.toFixed(4),
+        tx + LABEL_W + oldW + 14 + LABEL_W, y + 111
+      );
+    }
+
+    // ---------- 页脚 ----------
+    const footY = GRID_TOP + IMG_ROWS * CARD_H + (IMG_ROWS - 1) * GRID_GAP_Y + 20;
+
+    ctx.fillStyle = 'rgba(72,70,96,.18)';
+    ctx.fillRect(PAD, footY, IMG_W - PAD * 2, 1);
+
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#a2a3af';
+    ctx.font = '13px ' + SANS;
+    ctx.fillText('aopc.aozora.dpdns.org', RIGHT, footY + 28);
+
+    // ---------- 导出 ----------
+    // 用 JPEG 而不是 PNG：曲绘是照片类内容，PNG 会把 1 MB 撑到 3 MB 以上
+    const stamp = exportTime
+      ? exportTime.replace(/[ :]/g, '-')
+      : String(Date.now());
+
+    const name =
+      '旧版b30-' + (Math.floor(oldPtt * 100) / 100).toFixed(2) +
+      '-' + stamp + '.jpg';
+
+    canvas.toBlob(blob => {
+      if (!blob) {
+        alert(MSG.unknown);
+        return;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+
+      a.href = url;
+      a.download = name;
+
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }, 'image/jpeg', 0.92);
+  }
+
+  // ===== b30 图片导出 END =====
+
   // ---------- 渲染 ----------
 
-  function renderResult(result, fileName) {
+  function renderResult(result, fileName, exportFileName) {
+
+    const exportTime = parseExportTime(exportFileName);
 
     const {
       b30,
@@ -572,76 +1194,10 @@
           ｜ 基于 ${b30.length} 条成绩计算
         </div>
 
-      </div>
-
-      <div class="calc-card">
-
-        <div class="calc-title">
-          计算过程
-        </div>
-
-        <div class="calc-row">
-          <span class="k">
-            CSV 总成绩数
-          </span>
-
-          <span class="v">
-            ${total}
-          </span>
-        </div>
-
-        <div class="calc-row">
-          <span class="k">
-            Best 30 旧版总和
-          </span>
-
-          <span class="v">
-            ${b30Sum.toFixed(6)}
-          </span>
-        </div>
-
-        <div class="calc-row">
-          <span class="k">
-            Recent 10 旧版总和（取最好 10 个）
-          </span>
-
-          <span class="v">
-            ${r10Sum.toFixed(6)}
-          </span>
-        </div>
-
-        <div class="calc-row">
-          <span class="k">
-            分母
-          </span>
-
-          <span class="v">
-            ${denominator}
-          </span>
-        </div>
-
-        <div class="calc-row">
-          <span class="k">
-            旧版潜力值
-          </span>
-
-          <span class="v accent">
-            ${oldPtt.toFixed(6)}
-          </span>
-        </div>
-
-        <div class="formula">
-
-          (B30总和 + R10总和) / 40<br>
-
-          = (${b30Sum.toFixed(6)} + ${r10Sum.toFixed(6)})
-          / ${denominator}<br>
-
-          = <span style="color:#00d4ff">
-            ${oldPtt.toFixed(6)}
-          </span>
-
-        </div>
+        ${exportTime ? `
+        <div class="result-sub" style="color:#706b98">
+          数据导出时间：${escapeHtml(exportTime)}
+        </div>` : ''}
 
       </div>
 
@@ -694,7 +1250,11 @@
           </td>
 
           <td>
-            ${escapeHtml(item.songId)}
+            ${escapeHtml(item.songName || item.songId)}${
+              item.songNameAlt
+                ? `<div class="song-alt">${escapeHtml(item.songNameAlt)}</div>`
+                : ''
+            }
           </td>
 
           <td>
@@ -786,6 +1346,15 @@
           重新上传
         </button>
 
+        <!-- ===== b30 图片导出 START（放弃功能时删除本块）===== -->
+        <button
+          class="btn btn-secondary"
+          id="b30ImageBtn"
+        >
+          下载 b30 图
+        </button>
+        <!-- ===== b30 图片导出 END ===== -->
+
       </div>
     `;
 
@@ -801,6 +1370,7 @@
         const text =
           `旧版潜力值：${(Math.floor(oldPtt * 100) / 100).toFixed(2)}\n` +
           `精确值：${oldPtt.toFixed(6)}\n` +
+          (exportTime ? `数据导出时间：${exportTime}\n` : '') +
           `B30 总和：${b30Sum.toFixed(6)}\n` +
           `R10 总和：${r10Sum.toFixed(6)}\n` +
           `分母：${denominator}`;
@@ -824,9 +1394,34 @@
 
           })
           .catch(() => {
-            alert('复制失败，请手动选择文本');
+            alert(MSG.copyFailed);
           });
       });
+
+    // ===== b30 图片导出 START（放弃功能时整段删除）=====
+
+    document
+      .getElementById('b30ImageBtn')
+      .addEventListener('click', async () => {
+        const btn = document.getElementById('b30ImageBtn');
+        const label = btn.textContent;
+
+        // 首次点击要先下载曲绘雪碧图（约 800 KB），给个反馈免得以为没反应
+        btn.disabled = true;
+        btn.textContent = '生成中…';
+
+        try {
+          await renderB30Image(result, exportTime);
+        } catch (err) {
+          console.error('[AOPC] 生成图片失败:', err);
+          alert(MSG.unknown);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      });
+
+    // ===== b30 图片导出 END =====
 
     // ---------- 重置 ----------
 
@@ -862,6 +1457,43 @@
         '"': '&quot;',
         "'": '&#39;'
       }[c])
+    );
+  }
+
+  // ---------- 启动 ----------
+  // 页面一打开就把曲名表拉下来，玩家拖文件时通常已经就绪
+  loadSongMeta();
+
+  // ---------- 开发辅助：网址后加 ?debug 即可在控制台查看全部报错文案 ----------
+  if (/(?:^|[?&])debug(?:=|&|$)/.test(location.search)) {
+    window.AOPC_MESSAGES = function () {
+      var out = [];
+
+      Object.keys(MSG).forEach(function (key) {
+        var val = MSG[key];
+
+        if (typeof val === 'function') {
+          out.push({ key: key, 匹配说明: '(动态文案，调用时传参)', 文案: '' });
+        } else if (Array.isArray(val)) {
+          val.forEach(function (pair, i) {
+            out.push({
+              key: key + '[' + i + ']',
+              匹配说明: String(pair[0]),
+              文案: pair[1]
+            });
+          });
+        } else {
+          out.push({ key: key, 匹配说明: '', 文案: val });
+        }
+      });
+
+      console.table(out);
+      return out;
+    };
+
+    console.log(
+      '%c[AOPC] 报错文案调试已启用：控制台执行 AOPC_MESSAGES() 查看全部文案',
+      'color:#83bfc2'
     );
   }
 
