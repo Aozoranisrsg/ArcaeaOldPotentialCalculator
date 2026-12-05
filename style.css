@@ -432,7 +432,7 @@ tbody tr.r10-row{background:var(--r10)}
 tbody tr.r10-row:hover{background:rgba(112,105,157,.19)}
 .mono{font-family:Consolas,"SF Mono",monospace}
 .diff-tag{display:inline-block;min-width:39px;padding:3px 5px;text-align:center;color:#fff;border-radius:1px;font-size:8px;font-weight:800;letter-spacing:.05em}
-.diff-0{background:#5e9fbd}.diff-1{background:#6aa276}.diff-2{background:#8d76a7}.diff-3{background:#ad6970}.diff-4{background:#6f6a91}.diff-inscribed{background:#566a9a}
+.diff-0{background:#46C9DF}.diff-1{background:#B2CD4D}.diff-2{background:#AA438B}.diff-3{background:#C20513}.diff-4{background:#8770A3}.diff-inscribed{background:#222274}
 .clear-yes{color:var(--success);font-weight:800}.clear-no{color:#a0a0ad}
 .song-alt{margin-top:2px;color:#9a99a8;font-size:9px;line-height:1.35}
 .legend{min-height:43px;padding:0 18px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;color:#888797;border-top:1px solid var(--line);font-size:9px}

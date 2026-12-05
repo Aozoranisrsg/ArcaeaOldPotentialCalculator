@@ -797,12 +797,12 @@
 
   // 与 style.css 里的 .diff-* 完全对应，改颜色时两边一起改
   const DIFF_HEX = {
-    'diff-0': '#5e9fbd',
-    'diff-1': '#6aa276',
-    'diff-2': '#8d76a7',
-    'diff-3': '#ad6970',
-    'diff-4': '#6f6a91',
-    'diff-inscribed': '#566a9a'
+    'diff-0': '#46C9DF',
+    'diff-1': '#B2CD4D',
+    'diff-2': '#AA438B',
+    'diff-3': '#C20513',
+    'diff-4': '#8770A3',
+    'diff-inscribed': '#222274'
   };
 
   const IMG_W = 1200;      // 逻辑宽度
