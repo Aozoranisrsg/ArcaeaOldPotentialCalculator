@@ -504,3 +504,14 @@ tbody tr.r10-row:hover{background:rgba(112,105,157,.19)}
   height: auto;
   display: block;
 }
+
+/* ===== b30 图片导出用字体（自托管） =====
+   Exo / Urbanist：SIL Open Font License 1.1（授权文本见 fonts/OFL-*.txt）
+   L2：游戏同款日文字体
+   这些字体只用于 canvas 出图，页面本身不用 */
+@font-face{font-family:"AOPC Exo";src:url("fonts/Exo-Light.ttf") format("truetype");font-weight:300;font-style:normal;font-display:block}
+@font-face{font-family:"AOPC Exo";src:url("fonts/Exo-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:block}
+@font-face{font-family:"AOPC Exo";src:url("fonts/Exo-Medium.ttf") format("truetype");font-weight:500;font-style:normal;font-display:block}
+@font-face{font-family:"AOPC Exo";src:url("fonts/Exo-SemiBold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:block}
+@font-face{font-family:"AOPC Urbanist";src:url("fonts/Urbanist.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:block}
+@font-face{font-family:"AOPC JP";src:url("fonts/L2-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:block}

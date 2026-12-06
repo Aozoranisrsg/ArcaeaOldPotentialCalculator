@@ -33,3 +33,17 @@
 获取的CSV文件有三项，需要用的是best_scores，文件内按单曲潜力值从高到低记录了所有分数不为0的谱面的最高成绩的详细信息。
 
 以防有人想知道另外两个是什么：all_scores记录了所有分数不为0的谱面的所有推分记录（用Yurisaki查一次就记录一次，只有推分的会被记录），ratings记录了Yurisaki有记录的潜力值的变化（乘了10）
+
+## 图片导出用到的字体
+
+生成 b30 图片时会用到三个自托管字体，只用于 canvas 绘制，页面正文不使用它们：
+
+| 字体 | 用途 | 授权 |
+| --- | --- | --- |
+| Exo（Light / Regular / Medium / SemiBold） | 潜力值、定数、排名、难度标签 | SIL Open Font License 1.1 |
+| Urbanist | 单曲分数 | SIL Open Font License 1.1 |
+| L2 | 日文曲名 | 两个上游（Kazesawa、Noto Sans CJK）均为 OFL 1.1，详见授权文件 |
+
+完整授权文本见 [`fonts/LICENSES.txt`](fonts/LICENSES.txt)，网站页脚也提供了入口。
+
+字体文件均保持原样、未做子集化或裁剪，所以以后新增曲目不需要重新处理字体；CSS 里使用的字体族名（`AOPC Exo` / `AOPC Urbanist` / `AOPC JP`）只是别名，没有修改字体文件本身。

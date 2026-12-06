@@ -730,6 +730,37 @@
         ? (b30Sum + r10Sum) / denominator
         : 0;
 
+    // ---------- 新版潜力值 ----------
+    // ((b1+…+b10)*2 + (b11+…+b50)) / 60
+    // 用新版单曲潜力值，所以单独按 newPotential 排序（和旧版排序可能略有出入）
+    const byNew = scores.slice().sort(
+      (a, b) => b.newPotential - a.newPotential
+    );
+
+    const b50 = byNew.slice(0, 50);
+    const newTop10 = b50.slice(0, 10);
+    const newRest = b50.slice(10);
+
+    const newTop10Sum = newTop10.reduce(
+      (s, x) => s + x.newPotential,
+      0
+    );
+
+    const newRestSum = newRest.reduce(
+      (s, x) => s + x.newPotential,
+      0
+    );
+
+    // 满员时前 10 各占 2 个槽、其余各占 1 个，共 60
+    // 成绩不足 50 条时按实际槽位数算，避免低估
+    const newDenominator =
+      Math.min(60, newTop10.length * 2 + newRest.length);
+
+    const newPtt =
+      newDenominator > 0
+        ? (newTop10Sum * 2 + newRestSum) / newDenominator
+        : 0;
+
     return {
       scores,
       b30,
@@ -738,6 +769,11 @@
       r10Sum,
       denominator,
       oldPtt,
+      b50,
+      newPtt,
+      newTop10Sum,
+      newRestSum,
+      newDenominator,
       total: scores.length
     };
   }
@@ -904,6 +940,38 @@
     };
   }
 
+  // ---------- 图片字体 ----------
+  // 这些字体都是从本地自托管的（OFL / 游戏同款），必须先加载完再画，
+  // 否则 canvas 会静默退回系统字体，各平台出图就不一致了
+
+  let imageFontsPromise = null;
+
+  function loadImageFonts() {
+    if (imageFontsPromise) return imageFontsPromise;
+
+    const specs = [
+      '300 22px "AOPC Urbanist"',
+      '200 84px "AOPC Exo"',
+      '700 15px "AOPC Exo"',
+      '400 12px "AOPC Exo"',
+      '12px "AOPC JP"'
+    ];
+
+    imageFontsPromise = Promise.all(
+      specs.map(s => {
+        try {
+          return document.fonts.load(s).catch(() => null);
+        } catch (_) {
+          return Promise.resolve(null);
+        }
+      })
+    )
+      .then(() => document.fonts.ready)
+      .catch(() => null);
+
+    return imageFontsPromise;
+  }
+
   // 画曲绘：spec 存在就画雪碧图切片，否则画菱形占位
   function drawJacket(ctx, x, y, size, spec) {
     if (spec && spec.img) {
@@ -939,10 +1007,10 @@
   }
 
   async function renderB30Image(result, exportTime) {
-    const { b30, oldPtt, b30Sum } = result;
+    const { b30, oldPtt, b30Sum, newPtt } = result;
 
-    // 曲绘雪碧图要先加载好才能画（拿不到就用占位方块，不阻断导出）
-    await loadJacketSprite();
+    // 曲绘雪碧图和字体都要先就绪才能画（拿不到就用占位/系统字体，不阻断导出）
+    await Promise.all([loadJacketSprite(), loadImageFonts()]);
 
     const canvas = document.createElement('canvas');
     canvas.width = IMG_W * IMG_SCALE;
@@ -953,8 +1021,15 @@
 
     const PAD = GRID_PAD;
     const RIGHT = IMG_W - PAD;
+
+    // 中文 / 英文 UI 文字：系统字体
     const SANS = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
-    const MONO = 'Consolas, "SF Mono", monospace';
+    // 分数：Urbanist 300（替代游戏里的 GeosansLight）
+    const SCORE = '"AOPC Urbanist", ' + SANS;
+    // 潜力值（总 / 单曲）、定数、排名：Exo（游戏同款，OFL）
+    const NUM = '"AOPC Exo", ' + SANS;
+    // 日文：L2（游戏同款）
+    const JP = '"AOPC JP", "Microsoft YaHei", sans-serif';
 
     // ---------- 背景 ----------
     ctx.fillStyle = '#e9eded';
@@ -969,12 +1044,59 @@
     ctx.fillText('旧版潜力值', PAD, 82);
 
     ctx.fillStyle = '#45445d';
-    ctx.font = '200 84px ' + SANS;
+    ctx.font = '200 84px ' + NUM;
     ctx.fillText((Math.floor(oldPtt * 100) / 100).toFixed(2), PAD - 4, 176);
 
+    // 下面一行三段：旧版精确值 | 变化量（新减旧） | 新版潜力值
+    // 两个潜力值都保留 6 位小数并去掉结尾多余的 0
+    const fmtExact = n => {
+      let s = n.toFixed(6);
+
+      if (s.indexOf('.') >= 0) {
+        s = s.replace(/0+$/, '').replace(/\.$/, '');
+      }
+
+      return s;
+    };
+
+    const diffPtt = newPtt - oldPtt;
+
+    const diffText =
+      (diffPtt >= 0 ? '+' : '-') + fmtExact(Math.abs(diffPtt));
+
+    const oldText = fmtExact(oldPtt);
+    const newText = fmtExact(newPtt);
+
+    ctx.font = '14px ' + NUM;
+
+    const GAP = 26;
+    const MARK_GAP = 6;
+    let infoX = PAD;
+
+    // 左端标记「旧」（中文，走 SANS 字体栈，避免依赖字体回退）
+    ctx.font = '14px ' + SANS;
+    ctx.fillStyle = '#9a99a8';
+    ctx.fillText('旧', infoX, 210);
+    infoX += ctx.measureText('旧').width + MARK_GAP;
+
+    ctx.font = '14px ' + NUM;
     ctx.fillStyle = '#77778a';
-    ctx.font = '14px ' + MONO;
-    ctx.fillText(oldPtt.toFixed(6), PAD, 210);
+    ctx.fillText(oldText, infoX, 210);
+    infoX += ctx.measureText(oldText).width + GAP;
+
+    // 变化量：正 #2F9197 / 负 #8D2E3D
+    ctx.fillStyle = diffPtt >= 0 ? '#2f9197' : '#8d2e3d';
+    ctx.fillText(diffText, infoX, 210);
+    infoX += ctx.measureText(diffText).width + GAP;
+
+    ctx.fillStyle = '#77778a';
+    ctx.fillText(newText, infoX, 210);
+    infoX += ctx.measureText(newText).width + MARK_GAP;
+
+    // 右端标记「新」
+    ctx.font = '14px ' + SANS;
+    ctx.fillStyle = '#9a99a8';
+    ctx.fillText('新', infoX, 210);
 
     const generatedAt =
       new Date().toLocaleString('zh-CN', { hour12: false });
@@ -1040,7 +1162,7 @@
       // 排名（右上）
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'right';
-      ctx.font = '700 12px ' + MONO;
+      ctx.font = '700 12px ' + NUM;
       ctx.fillStyle = isR10 ? '#706b98' : '#a2a3af';
       ctx.fillText('#' + String(rank).padStart(2, '0'), x + CARD_W - CARD_PAD, y + 26);
 
@@ -1060,7 +1182,7 @@
       if (item.songNameAlt) {
         // 第二行没有排名占位，可以用满整条文字宽度
         ctx.fillStyle = '#9a99a8';
-        ctx.font = '12px ' + SANS;
+        ctx.font = '12px ' + JP;
         ctx.fillText(
           fitText(ctx, item.songNameAlt, TEXT_W),
           tx, y + 40
@@ -1076,19 +1198,19 @@
       ctx.fillRect(tx, tagY, tagW, tagH);
 
       ctx.fillStyle = '#ffffff';
-      ctx.font = '700 10px ' + MONO;
+      ctx.font = '700 10px ' + NUM;
       ctx.textAlign = 'center';
       ctx.fillText(diffName(item.difficulty, item.songId), tx + tagW / 2, tagY + 12);
 
       // 定数
       ctx.textAlign = 'left';
       ctx.fillStyle = '#77778a';
-      ctx.font = '12px ' + MONO;
+      ctx.font = '12px ' + NUM;
       ctx.fillText(item.constant.toFixed(1), tx + tagW + 8, tagY + 12);
 
       // 分数（主视觉）
       ctx.fillStyle = '#45445d';
-      ctx.font = '700 22px ' + MONO;
+      ctx.font = '300 22px ' + SCORE;
       ctx.fillText(fmtScore(item.score), tx, y + 88);
 
       // 底部一行：旧版（主） / 新版（对照）
@@ -1101,7 +1223,7 @@
       ctx.fillText('旧版', tx, y + 111);
 
       ctx.fillStyle = '#706b98';
-      ctx.font = '700 15px ' + MONO;
+      ctx.font = '700 15px ' + NUM;
       ctx.fillText(item.oldPotential.toFixed(4), tx + LABEL_W, y + 111);
 
       const oldW = ctx.measureText(item.oldPotential.toFixed(4)).width;
@@ -1111,7 +1233,7 @@
       ctx.fillText('新版', tx + LABEL_W + oldW + 14, y + 111);
 
       ctx.fillStyle = '#a2a3af';
-      ctx.font = '12px ' + MONO;
+      ctx.font = '12px ' + NUM;
       ctx.fillText(
         item.newPotential.toFixed(4),
         tx + LABEL_W + oldW + 14 + LABEL_W, y + 111
@@ -1175,6 +1297,7 @@
       r10Sum,
       denominator,
       oldPtt,
+      newPtt,
       total
     } = result;
 
@@ -1369,7 +1492,9 @@
 
         const text =
           `旧版潜力值：${(Math.floor(oldPtt * 100) / 100).toFixed(2)}\n` +
-          `精确值：${oldPtt.toFixed(6)}\n` +
+          `新版潜力值：${(Math.floor(newPtt * 100) / 100).toFixed(2)}\n` +
+          `旧版精确值：${oldPtt.toFixed(6)}\n` +
+          `新版精确值：${newPtt.toFixed(6)}\n` +
           (exportTime ? `数据导出时间：${exportTime}\n` : '') +
           `B30 总和：${b30Sum.toFixed(6)}\n` +
           `R10 总和：${r10Sum.toFixed(6)}\n` +
