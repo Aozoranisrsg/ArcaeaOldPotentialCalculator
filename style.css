@@ -403,11 +403,21 @@ h1{font-size:clamp(32px,6vw,58px);line-height:1;font-weight:300;letter-spacing:.
   box-shadow:0 18px 45px rgba(55,55,76,.11);overflow:hidden
 }
 .result-card{min-height:250px;padding:35px 28px 30px;text-align:center;clip-path:polygon(0 0,calc(100% - 40px) 0,100% 40px,100% 100%,0 100%)}
-.result-card:before{content:"RESULT";position:absolute;left:22px;top:18px;color:var(--faint);font:700 8px Consolas,monospace;letter-spacing:.16em}
+.result-card:before{content:"RESULT";position:absolute;left:22px;top:18px;color:var(--faint);font:700 8px "AOPC Exo",Consolas,monospace;letter-spacing:.16em}
 .result-card:after{content:"";position:absolute;width:190px;height:190px;right:-72px;top:-72px;border:1px solid rgba(83,79,115,.18);transform:rotate(45deg)}
 .result-label{color:var(--violet);font-size:10px;font-weight:800;letter-spacing:.25em}
-.result-value{margin-top:5px;color:#4f4d68;font-size:clamp(66px,12vw,112px);line-height:.98;font-weight:200;text-shadow:0 4px 12px rgba(69,67,94,.11)}
-.result-sub{margin-top:12px;color:var(--faint);font:10px Consolas,monospace}
+/* 大号潜力值用 Exo（与 b30 出图同一个字族与字重：Light） */
+.result-value{margin-top:5px;color:#4f4d68;font-family:"AOPC Exo",Consolas,monospace;font-size:clamp(66px,12vw,112px);line-height:.98;font-weight:300;text-shadow:0 4px 12px rgba(69,67,94,.11)}
+/* 精确值一行：旧 <旧版> 变化量 新版 <新> —— 与 b30 出图完全一致的版式
+   字族 Exo（数字）＋系统字体（「旧」「新」两个中文字），正负号颜色同出图 */
+.result-compare{margin-top:12px;display:flex;justify-content:center;align-items:baseline;flex-wrap:wrap;gap:26px;font-family:"AOPC Exo",Consolas,monospace;font-size:14px;line-height:1.5}
+.result-compare .cmp-group{display:inline-flex;align-items:baseline;gap:6px}
+.result-compare .cmp-mark{font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-size:13px;color:#9a99a8}
+.result-compare .cmp-num{color:#77778a}
+.result-compare .cmp-diff{font-weight:500}
+.result-compare .cmp-diff.up{color:#2f9197}
+.result-compare .cmp-diff.down{color:#8d2e3d}
+.result-sub{margin-top:12px;color:var(--faint);font:10px "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
 
 .calc-card{padding:22px;clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,0 100%)}
 .calc-title,.table-header{color:var(--ink);font-size:12px;font-weight:800;letter-spacing:.09em}
@@ -422,7 +432,7 @@ h1{font-size:clamp(32px,6vw,58px);line-height:1;font-weight:300;letter-spacing:.
 
 .table-card{clip-path:polygon(0 0,calc(100% - 24px) 0,100% 24px,100% 100%,0 100%)}
 .table-header{min-height:58px;padding:0 19px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
-.table-header .badge{padding:5px 9px;color:#625e82;background:rgba(107,101,147,.09);border:1px solid rgba(107,101,147,.14);font:8px Consolas,monospace}
+.table-header .badge{padding:5px 9px;color:#625e82;background:rgba(107,101,147,.09);border:1px solid rgba(107,101,147,.14);font:700 8px "AOPC Exo",Consolas,monospace}
 .table-wrap{max-height:560px;overflow:auto}
 table{width:100%;border-collapse:collapse;font-size:11px}
 thead th{position:sticky;top:0;z-index:2;padding:10px;color:#78778a;background:rgba(232,235,234,.96);border-bottom:1px solid var(--line);text-align:left;font-size:8px;font-weight:800;letter-spacing:.08em}
@@ -430,11 +440,13 @@ tbody td{padding:10px;color:#59586c;border-bottom:1px solid rgba(70,69,92,.07)}
 tbody tr:hover{background:rgba(255,255,255,.55)}
 tbody tr.r10-row{background:var(--r10)}
 tbody tr.r10-row:hover{background:rgba(112,105,157,.19)}
-.mono{font-family:Consolas,"SF Mono",monospace}
-.diff-tag{display:inline-block;min-width:39px;padding:3px 5px;text-align:center;color:#fff;border-radius:1px;font-size:8px;font-weight:800;letter-spacing:.05em}
+.mono{font-family:"AOPC Exo",Consolas,"SF Mono",monospace}
+/* 分数用 Urbanist 300（出图里也是它），其余数字用 Exo */
+.score-num{font-family:"AOPC Urbanist","AOPC Exo",Consolas,monospace;font-weight:300}
+.diff-tag{display:inline-block;min-width:39px;padding:3px 5px;text-align:center;color:#fff;border-radius:1px;font-family:"AOPC Exo",Consolas,monospace;font-size:8px;font-weight:800;letter-spacing:.05em}
 .diff-0{background:#46C9DF}.diff-1{background:#B2CD4D}.diff-2{background:#AA438B}.diff-3{background:#C20513}.diff-4{background:#8770A3}.diff-inscribed{background:#222274}
 .clear-yes{color:var(--success);font-weight:800}.clear-no{color:#a0a0ad}
-.song-alt{margin-top:2px;color:#9a99a8;font-size:9px;line-height:1.35}
+.song-alt{margin-top:2px;color:#9a99a8;font-family:"AOPC JP","Microsoft YaHei",sans-serif;font-size:9px;line-height:1.35}
 .legend{min-height:43px;padding:0 18px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;color:#888797;border-top:1px solid var(--line);font-size:9px}
 .legend-item{display:flex;align-items:center;gap:6px}.legend-dot{width:8px;height:8px;transform:rotate(45deg)}.legend-dot.r10{background:rgba(112,105,157,.55)}.legend-dot.b30{background:rgba(120,120,130,.18)}
 .btn-row{display:flex;justify-content:center;gap:10px;margin:20px 0 8px}
@@ -443,12 +455,49 @@ tbody tr.r10-row:hover{background:rgba(112,105,157,.19)}
 .btn-primary{color:#fff;background:linear-gradient(90deg,#666180,#78729d);box-shadow:0 8px 20px rgba(79,75,112,.18)}
 .btn-secondary{color:#65637a;background:rgba(247,248,247,.7);border:1px solid rgba(82,80,107,.2)}
 
+/* ===== 图片样式设置（折叠栏）===== */
+.imgs-card{
+  max-width:760px;margin:0 auto 18px;border:1px solid var(--line);background:rgba(245,247,246,.83);
+  box-shadow:0 18px 45px rgba(55,55,76,.08);
+  clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,0 100%)
+}
+.imgs-head{
+  width:100%;display:flex;align-items:center;gap:10px;padding:14px 18px;
+  background:none;border:0;cursor:pointer;text-align:left;
+  color:var(--ink);font-size:11px;font-weight:800;letter-spacing:.08em
+}
+.imgs-head:hover{color:var(--violet)}
+.imgs-arrow{color:var(--violet);font-size:13px;line-height:1;transition:transform .22s}
+.imgs-head.open .imgs-arrow{transform:rotate(90deg)}
+.imgs-summary{margin-left:auto;color:var(--faint);font-size:9px;font-weight:400;letter-spacing:0}
+.imgs-body{padding:2px 18px 18px;border-top:1px solid var(--line)}
+.imgs-group{display:flex;gap:26px;flex-wrap:wrap;padding:13px 0 0}
+.imgs-opt{
+  display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:none;cursor:pointer;
+  color:#78778a;font-size:10px;letter-spacing:.05em;transition:.15s
+}
+.imgs-opt:hover{color:var(--violet)}
+.imgs-opt.on{color:var(--ink);font-weight:700}
+.imgs-box{position:relative;width:12px;height:12px;background:rgba(255,255,255,.55);
+  border:1px solid rgba(112,105,152,.45);transition:.15s}
+.imgs-opt.on .imgs-box{border-color:var(--violet);background:var(--violet)}
+.imgs-opt.on .imgs-box:after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;
+  background:#fff;transform:translate(-50%,-50%) rotate(45deg)}
+.imgs-preview-title{margin-top:16px;padding-top:12px;border-top:1px solid rgba(70,69,92,.08);
+  color:var(--faint);font-size:9px;letter-spacing:.16em}
+.imgs-preview{margin-top:8px}
+.imgs-preview img{display:block;width:100%;height:auto;
+  background:#fff;border:1px solid var(--line)}
+.imgs-note{padding:26px 0;text-align:center;color:var(--faint);font-size:10px}
+.imgs-note:empty{display:none}
+
 .footer{width:100%;min-height:48px;display:flex;justify-content:center;align-items:center;gap:9px;color:rgba(70,69,92,.43);border-top:1px solid rgba(70,69,92,.1);font-size:7px}
 
 @media(max-width:720px){
   .topbar{padding-inline:16px}.top-status{display:none}.container{width:calc(100% - 22px);padding-top:35px}
   #dropZone{min-height:275px}#dropZone:after{display:none}.drop-title{font-size:18px}.drop-hint{font-size:9px}
   .table-wrap{overflow-x:auto}table{min-width:760px}.result-card{min-height:220px}.result-value{font-size:72px}
+  .result-compare{gap:16px;font-size:12px}.result-compare .cmp-mark{font-size:11px}
   .yurisaki-input-row{
       flex-direction:column;
     }
@@ -505,10 +554,11 @@ tbody tr.r10-row:hover{background:rgba(112,105,157,.19)}
   display: block;
 }
 
-/* ===== b30 图片导出用字体（自托管） =====
+/* ===== 结果页与 b30 出图共用的自托管字体 =====
    Exo / Urbanist：SIL Open Font License 1.1（授权文本见 fonts/OFL-*.txt）
    L2：游戏同款日文字体
-   这些字体只用于 canvas 出图，页面本身不用 */
+   用途：b30 图片（canvas）＋ 网页端结果显示（大号潜力值/精确值/表格数字/日文外文名）
+   注意：中文一律不走这里，靠 font-family 里排在后面的系统字体接住 */
 @font-face{font-family:"AOPC Exo";src:url("fonts/Exo-Light.ttf") format("truetype");font-weight:300;font-style:normal;font-display:block}
 @font-face{font-family:"AOPC Exo";src:url("fonts/Exo-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:block}
 @font-face{font-family:"AOPC Exo";src:url("fonts/Exo-Medium.ttf") format("truetype");font-weight:500;font-style:normal;font-display:block}

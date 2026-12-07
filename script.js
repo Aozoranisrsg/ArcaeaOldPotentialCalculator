@@ -375,6 +375,14 @@
     return `${y}-${pad(mo)}-${pad(d)} ${pad(h)}:${pad(mi)}`;
   }
 
+  // 「生成时间」与「数据导出时间」用同一种写法：YYYY-MM-DD HH:MM（只用 - 和 :）
+  function fmtDateTime(d) {
+    const pad = n => String(n).padStart(2, '0');
+
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
   // ---------- Yurisaki 输入解析 ----------
 
   // 短码 / 完整地址 / 整段消息 → { mode: 'code' | 'file', value } 或 null
@@ -827,9 +835,26 @@
     return n.toLocaleString('en-US');
   }
 
+  // 精确值统一格式：6 位小数并去掉结尾多余的 0
+  // 网页结果框与 b30 出图共用同一个函数，保证两边显示完全一致
+  function fmtExact(n) {
+    let s = n.toFixed(6);
+
+    if (s.indexOf('.') >= 0) {
+      s = s.replace(/0+$/, '').replace(/\.$/, '');
+    }
+
+    return s;
+  }
+
   // ===== b30 图片导出 START（放弃功能时整段删除本区块及其下方 END 之间）=====
 
-  // ---------- b30 图片导出（卡片版 3×10）----------
+  // ---------- b30 图片导出（卡片版，多种版式）----------
+  // b30：竖版 3×10，b1~b30
+  // b33：竖版 3×11，b1~b30 + OVERFLOW(b31~b33)
+  // w30：横版 5×6，b1~b30，无 overflow
+  // w50：横版 5×10，b1~b50；前十行里的后四行（rank 31~50）算 overflow
+  // 每种样式的画布尺寸/行列数/卡片高度都在下面的 IMG_STYLES 里
 
   // 与 style.css 里的 .diff-* 完全对应，改颜色时两边一起改
   const DIFF_HEX = {
@@ -841,26 +866,102 @@
     'diff-inscribed': '#222274'
   };
 
-  const IMG_W = 1200;      // 逻辑宽度
-  const IMG_H = 1900;      // 逻辑高度
-  const IMG_SCALE = 2;     // 实际导出 2400×3800
+  const IMG_SCALE = 2;     // 导出倍率：逻辑尺寸 × 2
+  const GRID_PAD_MIN = 56; // 左右页边距下限（5 列版按剩余空间自动居中，会比它略大）
 
-  const IMG_COLS = 3;      // 每行卡片数
-  const IMG_ROWS = 10;     // 共 10 行 → 3×10 = 30 首
-
-  const GRID_PAD = 56;     // 左右页边距
   const GRID_GAP_X = 16;   // 卡片横向间距
   const GRID_GAP_Y = 14;   // 卡片纵向间距
-  const GRID_TOP = 312;    // 网格起始 y（顶部多了一行「生成时间」，这里下移）
+  const FOOT_GAP = 20;     // 最后一行卡片底部 → 页脚分隔线
+  const CARD_PAD = 12;     // 卡片内边距
 
-  const CARD_W = Math.round(
-    (IMG_W - GRID_PAD * 2 - GRID_GAP_X * (IMG_COLS - 1)) / IMG_COLS
-  );
-  const CARD_H = Math.round(
-    (IMG_H - GRID_TOP - 98 - GRID_GAP_Y * (IMG_ROWS - 1)) / IMG_ROWS
-  );
+  // 每种版式的画布、行列、卡片高度、页眉排法与卡片内元素位置
+  // 改版式只动这里。纵向必须正好填满：
+  //   gridTop + rows*cardH + (rows-2)*gap + dividerH + FOOT_GAP + 页脚 ≈ canvasH
+  const IMG_STYLES = {
 
-  const CARD_PAD = 12;
+    // ---------- 竖版 3 列 ----------
+    b30: {
+      label: '旧版b30',
+      canvasW: 1200,
+      canvasH: 1900,
+      cols: 3,
+      rows: 10,
+      cardH: 136,
+      gridTop: 312,
+      header: 'portrait',   // 左对齐竖排页眉 + 一条分隔线
+      overflowFrom: null,
+      dividerH: 0,
+      rankY: 26, nameY: 25, altY: 40, tagY: 46, tagH: 16,
+      scoreY: 88, scoreSize: 22,
+      pttY: 111, pttSize: 15, labelSize: 12, labelW: 30
+    },
+
+    b33: {
+      label: '旧版b33',
+      canvasW: 1200,
+      canvasH: 1900,
+      cols: 3,
+      rows: 11,
+      cardH: 120,
+      gridTop: 312,
+      header: 'portrait',
+      overflowFrom: 10,     // 第 11 行（rank 31~33）是 overflow
+      dividerH: 40,
+      rankY: 24, nameY: 23, altY: 37, tagY: 42, tagH: 15,
+      scoreY: 78, scoreSize: 21,
+      pttY: 99, pttSize: 14, labelSize: 11, labelW: 28
+    },
+
+    // ---------- 横版 5 列（画布尺寸参照 Yurisaki 的样式）----------
+    // 两个横版的卡片尺寸完全一致（370×170），w30 的画布高度就按 6 行来算
+    w30: {
+      label: '旧版b30-5x6',
+      canvasW: 2029,
+      canvasH: 1438,
+      cols: 5,
+      rows: 6,
+      cardH: 170,
+      gridTop: 236,
+      header: 'band',       // 左右分栏的顶部横栏，与网格之间不画分隔线
+      overflowFrom: null,
+      dividerH: 0,
+      rankY: 28, nameY: 27, altY: 44, tagY: 51, tagH: 17,
+      scoreY: 104, scoreSize: 24,
+      pttY: 132, pttSize: 16, labelSize: 13, labelW: 32
+    },
+
+    w50: {
+      label: '旧版b50-5x10',
+      canvasW: 2029,
+      canvasH: 2204,
+      cols: 5,
+      rows: 10,
+      cardH: 170,
+      gridTop: 236,
+      header: 'band',
+      overflowFrom: 6,      // 第 7~10 行（rank 31~50）是 overflow
+      dividerH: 44,
+      rankY: 28, nameY: 27, altY: 44, tagY: 51, tagH: 17,
+      scoreY: 104, scoreSize: 24,
+      pttY: 132, pttSize: 16, labelSize: 13, labelW: 32
+    }
+  };
+
+  // 图片样式设置的状态（改一次管到下次刷新，跨多次上传保留）
+  // orient: 'portrait' | 'landscape'；overflow: 是否多画 overflow 那几行
+  const imgStyleState = { orient: 'portrait', overflow: true };
+
+  // 设置栏预览的缓存：style -> objectURL（换新成绩时整体清空并 revoke）
+  const previewCache = new Map();
+
+  // 状态 → IMG_STYLES 的 key
+  function styleOfImage(state) {
+    if (state.orient === 'landscape') {
+      return state.overflow ? 'w50' : 'w30';
+    }
+
+    return state.overflow ? 'b33' : 'b30';
+  }
 
   // 超长文本截断加省略号
   function fitText(ctx, text, maxWidth) {
@@ -1006,21 +1107,22 @@
     ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
   }
 
-  async function renderB30Image(result, exportTime) {
-    const { b30, oldPtt, b30Sum, newPtt } = result;
+  // ---------- 绘制（导出图与设置栏预览共用同一套代码）----------
+  // ctx 已按 scale 缩放，这里全部按逻辑坐标画
+  function paintB30Image(ctx, L, items, result, exportTime) {
+    const { oldPtt, newPtt } = result;
 
-    // 曲绘雪碧图和字体都要先就绪才能画（拿不到就用占位/系统字体，不阻断导出）
-    await Promise.all([loadJacketSprite(), loadImageFonts()]);
+    const COLS = L.cols;
+    const ROWS = L.rows;
+    const CARD_H = L.cardH;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = IMG_W * IMG_SCALE;
-    canvas.height = IMG_H * IMG_SCALE;
-
-    const ctx = canvas.getContext('2d');
-    ctx.scale(IMG_SCALE, IMG_SCALE);
-
-    const PAD = GRID_PAD;
-    const RIGHT = IMG_W - PAD;
+    // 卡片宽度按画布宽度等分，整块网格水平居中（5 列版会比 56px 边距略宽一点）
+    const CARD_W = Math.floor(
+      (L.canvasW - GRID_PAD_MIN * 2 - GRID_GAP_X * (COLS - 1)) / COLS
+    );
+    const GRID_W = COLS * CARD_W + GRID_GAP_X * (COLS - 1);
+    const PAD = Math.round((L.canvasW - GRID_W) / 2);
+    const RIGHT = PAD + GRID_W;
 
     // 中文 / 英文 UI 文字：系统字体
     const SANS = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
@@ -1033,32 +1135,13 @@
 
     // ---------- 背景 ----------
     ctx.fillStyle = '#e9eded';
-    ctx.fillRect(0, 0, IMG_W, IMG_H);
+    ctx.fillRect(0, 0, L.canvasW, L.canvasH);
 
     // ---------- 顶部 ----------
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-
-    ctx.fillStyle = '#706b98';
-    ctx.font = '700 13px ' + SANS;
-    ctx.fillText('旧版潜力值', PAD, 82);
-
-    ctx.fillStyle = '#45445d';
-    ctx.font = '200 84px ' + NUM;
-    ctx.fillText((Math.floor(oldPtt * 100) / 100).toFixed(2), PAD - 4, 176);
+    const generatedAt = fmtDateTime(new Date());
 
     // 下面一行三段：旧版精确值 | 变化量（新减旧） | 新版潜力值
-    // 两个潜力值都保留 6 位小数并去掉结尾多余的 0
-    const fmtExact = n => {
-      let s = n.toFixed(6);
-
-      if (s.indexOf('.') >= 0) {
-        s = s.replace(/0+$/, '').replace(/\.$/, '');
-      }
-
-      return s;
-    };
-
+    // 两个潜力值都保留 6 位小数并去掉结尾多余的 0（fmtExact 与网页结果框共用）
     const diffPtt = newPtt - oldPtt;
 
     const diffText =
@@ -1067,71 +1150,147 @@
     const oldText = fmtExact(oldPtt);
     const newText = fmtExact(newPtt);
 
-    ctx.font = '14px ' + NUM;
+    const drawCompare = y => {
+      const GAP = 26;
+      const MARK_GAP = 6;
+      let infoX = PAD;
 
-    const GAP = 26;
-    const MARK_GAP = 6;
-    let infoX = PAD;
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
 
-    // 左端标记「旧」（中文，走 SANS 字体栈，避免依赖字体回退）
-    ctx.font = '14px ' + SANS;
-    ctx.fillStyle = '#9a99a8';
-    ctx.fillText('旧', infoX, 210);
-    infoX += ctx.measureText('旧').width + MARK_GAP;
+      // 左端标记「旧」（中文，走 SANS 字体栈，避免依赖字体回退）
+      ctx.font = '14px ' + SANS;
+      ctx.fillStyle = '#9a99a8';
+      ctx.fillText('旧', infoX, y);
+      infoX += ctx.measureText('旧').width + MARK_GAP;
 
-    ctx.font = '14px ' + NUM;
-    ctx.fillStyle = '#77778a';
-    ctx.fillText(oldText, infoX, 210);
-    infoX += ctx.measureText(oldText).width + GAP;
+      ctx.font = '14px ' + NUM;
+      ctx.fillStyle = '#77778a';
+      ctx.fillText(oldText, infoX, y);
+      infoX += ctx.measureText(oldText).width + GAP;
 
-    // 变化量：正 #2F9197 / 负 #8D2E3D
-    ctx.fillStyle = diffPtt >= 0 ? '#2f9197' : '#8d2e3d';
-    ctx.fillText(diffText, infoX, 210);
-    infoX += ctx.measureText(diffText).width + GAP;
+      // 变化量：正 #2F9197 / 负 #8D2E3D
+      ctx.fillStyle = diffPtt >= 0 ? '#2f9197' : '#8d2e3d';
+      ctx.fillText(diffText, infoX, y);
+      infoX += ctx.measureText(diffText).width + GAP;
 
-    ctx.fillStyle = '#77778a';
-    ctx.fillText(newText, infoX, 210);
-    infoX += ctx.measureText(newText).width + MARK_GAP;
+      ctx.fillStyle = '#77778a';
+      ctx.fillText(newText, infoX, y);
+      infoX += ctx.measureText(newText).width + MARK_GAP;
 
-    // 右端标记「新」
-    ctx.font = '14px ' + SANS;
-    ctx.fillStyle = '#9a99a8';
-    ctx.fillText('新', infoX, 210);
+      // 右端标记「新」
+      ctx.font = '14px ' + SANS;
+      ctx.fillStyle = '#9a99a8';
+      ctx.fillText('新', infoX, y);
+    };
 
-    const generatedAt =
-      new Date().toLocaleString('zh-CN', { hour12: false });
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
 
-    let infoY = 238;
+    if (L.header === 'band') {
+      // 横版：标题 + 大数字 + 对比行，两个时间排在对比行下方同一行（横向排列）
+      // 与网格之间不画分隔线
+      ctx.fillStyle = '#706b98';
+      ctx.font = '700 13px ' + SANS;
+      ctx.fillText('旧版潜力值', PAD, 58);
 
-    if (exportTime) {
+      ctx.fillStyle = '#45445d';
+      ctx.font = '200 84px ' + NUM;
+      ctx.fillText((Math.floor(oldPtt * 100) / 100).toFixed(2), PAD - 4, 146);
+
+      drawCompare(180);
+
+      // 下面一行：数据导出时间 · 生成时间（横向并排，同一种日期格式）
+      let tx2 = PAD;
+      const TIME_GAP = 26;
+
+      ctx.textAlign = 'left';
+      ctx.font = '14px ' + SANS;
+      ctx.fillStyle = '#a2a3af';
+
+      if (exportTime) {
+        const t = '数据导出时间 ' + exportTime;
+        ctx.fillText(t, tx2, 208);
+        tx2 += ctx.measureText(t).width + TIME_GAP;
+      }
+
+      ctx.fillText('生成时间 ' + generatedAt, tx2, 208);
+    } else {
+      // 竖版：左对齐竖排
+      ctx.fillStyle = '#706b98';
+      ctx.font = '700 13px ' + SANS;
+      ctx.fillText('旧版潜力值', PAD, 82);
+
+      ctx.fillStyle = '#45445d';
+      ctx.font = '200 84px ' + NUM;
+      ctx.fillText((Math.floor(oldPtt * 100) / 100).toFixed(2), PAD - 4, 176);
+
+      drawCompare(210);
+
+      let infoY = 238;
+
       ctx.fillStyle = '#a2a3af';
       ctx.font = '14px ' + SANS;
-      ctx.fillText('数据导出时间 ' + exportTime, PAD, infoY);
-      infoY += 24;
+
+      if (exportTime) {
+        ctx.fillText('数据导出时间 ' + exportTime, PAD, infoY);
+        infoY += 24;
+      }
+
+      ctx.fillText('生成时间 ' + generatedAt, PAD, infoY);
+
+      // 分隔线
+      ctx.fillStyle = 'rgba(72,70,96,.18)';
+      ctx.fillRect(PAD, 284, GRID_W, 1);
     }
-
-    ctx.fillStyle = '#a2a3af';
-    ctx.font = '14px ' + SANS;
-    ctx.fillText('生成时间 ' + generatedAt, PAD, infoY);
-
-    // 分隔线
-    ctx.fillStyle = 'rgba(72,70,96,.18)';
-    ctx.fillRect(PAD, 284, IMG_W - PAD * 2, 1);
 
     // ---------- 卡片网格 ----------
     const JACKET = CARD_H - CARD_PAD * 2;          // 曲绘边长（正方形）
     const TEXT_X_OFF = CARD_PAD + JACKET + 12;     // 文字区左偏移
     const TEXT_W = CARD_W - TEXT_X_OFF - CARD_PAD; // 文字区可用宽度
 
-    for (let i = 0; i < IMG_COLS * IMG_ROWS; i++) {
-      const item = b30[i];
+    // 第 row 行卡片的顶边 y（overflow 起始行要往下让出 OVERFLOW 分隔线的位置）
+    const rowY = row => {
+      let y = L.gridTop + row * (CARD_H + GRID_GAP_Y);
+
+      if (L.overflowFrom !== null && row >= L.overflowFrom) {
+        y += L.dividerH - GRID_GAP_Y;
+      }
+
+      return y;
+    };
+
+    // overflow 前最后一行与 overflow 第一行之间的 OVERFLOW 分隔线：
+    // 左端文字、右边一直拉到右侧页边距，字 + 线总宽与整行卡片同宽
+    // 成绩不够撑起 overflow 时（例如只有 30 条）就不画，免得空一行
+    if (L.overflowFrom !== null && items.length > L.overflowFrom * COLS) {
+      const blockTop = rowY(L.overflowFrom - 1) + CARD_H;
+      const lineY = blockTop + Math.round(L.dividerH / 2);
+
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
+
+      // Urbanist 300（与出图里的分数同一字族）
+      ctx.font = '300 12px ' + SCORE;
+      ctx.fillStyle = '#9a99a8';
+      ctx.fillText('OVERFLOW', PAD, lineY + 4);
+
+      const labelW = ctx.measureText('OVERFLOW').width;
+      const lineStart = PAD + labelW + 12;
+
+      ctx.fillStyle = 'rgba(72,70,96,.18)';
+      ctx.fillRect(lineStart, lineY, RIGHT - lineStart, 1);
+    }
+
+    for (let i = 0; i < COLS * ROWS; i++) {
+      const item = items[i];
       if (!item) continue;
 
-      const col = i % IMG_COLS;
-      const row = Math.floor(i / IMG_COLS);
+      const col = i % COLS;
+      const row = Math.floor(i / COLS);
 
       const x = PAD + col * (CARD_W + GRID_GAP_X);
-      const y = GRID_TOP + row * (CARD_H + GRID_GAP_Y);
+      const y = rowY(row);
 
       const rank = i + 1;
       const isR10 = rank <= 10;
@@ -1164,7 +1323,7 @@
       ctx.textAlign = 'right';
       ctx.font = '700 12px ' + NUM;
       ctx.fillStyle = isR10 ? '#706b98' : '#a2a3af';
-      ctx.fillText('#' + String(rank).padStart(2, '0'), x + CARD_W - CARD_PAD, y + 26);
+      ctx.fillText('#' + String(rank).padStart(2, '0'), x + CARD_W - CARD_PAD, y + L.rankY);
 
       // 曲名：一行放得下就用 15px；放不下换成 13px 两行，尽量显示完整
       ctx.textAlign = 'left';
@@ -1176,7 +1335,7 @@
       ctx.fillStyle = item.isClear ? '#45445d' : '#8b8a9c';
       ctx.fillText(
         fitText(ctx, item.songName || item.songId, TEXT_W - 34),
-        tx, y + 25
+        tx, y + L.nameY
       );
 
       if (item.songNameAlt) {
@@ -1185,14 +1344,14 @@
         ctx.font = '12px ' + JP;
         ctx.fillText(
           fitText(ctx, item.songNameAlt, TEXT_W),
-          tx, y + 40
+          tx, y + L.altY
         );
       }
 
       // 难度标签
       const tagW = 38;
-      const tagH = 16;
-      const tagY = y + 46;
+      const tagH = L.tagH;
+      const tagY = y + L.tagY;
 
       ctx.fillStyle = diffColor;
       ctx.fillRect(tx, tagY, tagW, tagH);
@@ -1200,66 +1359,95 @@
       ctx.fillStyle = '#ffffff';
       ctx.font = '700 10px ' + NUM;
       ctx.textAlign = 'center';
-      ctx.fillText(diffName(item.difficulty, item.songId), tx + tagW / 2, tagY + 12);
+      ctx.fillText(diffName(item.difficulty, item.songId), tx + tagW / 2, tagY + tagH - 4);
 
       // 定数
       ctx.textAlign = 'left';
       ctx.fillStyle = '#77778a';
       ctx.font = '12px ' + NUM;
-      ctx.fillText(item.constant.toFixed(1), tx + tagW + 8, tagY + 12);
+      ctx.fillText(item.constant.toFixed(1), tx + tagW + 8, tagY + tagH - 4);
 
       // 分数（主视觉）
       ctx.fillStyle = '#45445d';
-      ctx.font = '300 22px ' + SCORE;
-      ctx.fillText(fmtScore(item.score), tx, y + 88);
+      ctx.font = '300 ' + L.scoreSize + 'px ' + SCORE;
+      ctx.fillText(fmtScore(item.score), tx, y + L.scoreY);
 
       // 底部一行：旧版（主） / 新版（对照）
       ctx.textAlign = 'left';
 
-      const LABEL_W = 30;
+      const LABEL_W = L.labelW;
 
       ctx.fillStyle = '#b9b8c8';
-      ctx.font = '12px ' + SANS;
-      ctx.fillText('旧版', tx, y + 111);
+      ctx.font = L.labelSize + 'px ' + SANS;
+      ctx.fillText('旧版', tx, y + L.pttY);
 
       ctx.fillStyle = '#706b98';
-      ctx.font = '700 15px ' + NUM;
-      ctx.fillText(item.oldPotential.toFixed(4), tx + LABEL_W, y + 111);
+      ctx.font = '700 ' + L.pttSize + 'px ' + NUM;
+      ctx.fillText(item.oldPotential.toFixed(4), tx + LABEL_W, y + L.pttY);
 
       const oldW = ctx.measureText(item.oldPotential.toFixed(4)).width;
 
       ctx.fillStyle = '#c2c1cf';
-      ctx.font = '12px ' + SANS;
-      ctx.fillText('新版', tx + LABEL_W + oldW + 14, y + 111);
+      ctx.font = L.labelSize + 'px ' + SANS;
+      ctx.fillText('新版', tx + LABEL_W + oldW + 14, y + L.pttY);
 
       ctx.fillStyle = '#a2a3af';
-      ctx.font = '12px ' + NUM;
+      ctx.font = L.labelSize + 'px ' + NUM;
       ctx.fillText(
         item.newPotential.toFixed(4),
-        tx + LABEL_W + oldW + 14 + LABEL_W, y + 111
+        tx + LABEL_W + oldW + 14 + LABEL_W, y + L.pttY
       );
     }
 
     // ---------- 页脚 ----------
-    const footY = GRID_TOP + IMG_ROWS * CARD_H + (IMG_ROWS - 1) * GRID_GAP_Y + 20;
+    const footY = rowY(ROWS - 1) + CARD_H + FOOT_GAP;
 
     ctx.fillStyle = 'rgba(72,70,96,.18)';
-    ctx.fillRect(PAD, footY, IMG_W - PAD * 2, 1);
+    ctx.fillRect(PAD, footY, GRID_W, 1);
 
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'right';
     ctx.fillStyle = '#a2a3af';
     ctx.font = '13px ' + SANS;
     ctx.fillText('aopc.aozora.dpdns.org', RIGHT, footY + 28);
+  }
 
-    // ---------- 导出 ----------
+  // 建画布 → 绘制 → 返回 canvas
+  // scale：导出用 IMG_SCALE（2 倍图），设置栏预览用 1（逻辑尺寸就够清楚）
+  async function makeImageCanvas(result, exportTime, style, scale) {
+    const L = IMG_STYLES[style] || IMG_STYLES.b30;
+
+    // 取前 rows*cols 条成绩（3×10 用不到后面的，其他样式各自取够）
+    const items = (result.scores || result.b30).slice(0, L.rows * L.cols);
+
+    // 曲绘雪碧图和字体都要先就绪才能画（拿不到就用占位/系统字体，不阻断）
+    await Promise.all([loadJacketSprite(), loadImageFonts()]);
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = Math.round(L.canvasW * scale);
+    canvas.height = Math.round(L.canvasH * scale);
+
+    const ctx = canvas.getContext('2d');
+
+    ctx.scale(scale, scale);
+    paintB30Image(ctx, L, items, result, exportTime);
+
+    return canvas;
+  }
+
+  // ---------- 导出：2 倍图，JPEG ----------
+  async function renderB30Image(result, exportTime, style) {
+    const L = IMG_STYLES[style] || IMG_STYLES.b30;
+    const canvas = await makeImageCanvas(result, exportTime, style, IMG_SCALE);
+
     // 用 JPEG 而不是 PNG：曲绘是照片类内容，PNG 会把 1 MB 撑到 3 MB 以上
     const stamp = exportTime
       ? exportTime.replace(/[ :]/g, '-')
       : String(Date.now());
 
     const name =
-      '旧版b30-' + (Math.floor(oldPtt * 100) / 100).toFixed(2) +
+      L.label + '-' + (Math.floor(result.oldPtt * 100) / 100).toFixed(2) +
       '-' + stamp + '.jpg';
 
     canvas.toBlob(blob => {
@@ -1282,6 +1470,19 @@
     }, 'image/jpeg', 0.92);
   }
 
+  // ---------- 预览：1 倍图，按当前用户的成绩实时渲染 ----------
+  // 返回 objectURL（由调用方缓存并在下次上传时 revoke）
+  async function renderImagePreview(result, exportTime, style) {
+    const canvas = await makeImageCanvas(result, exportTime, style, 1);
+
+    return new Promise(resolve => {
+      canvas.toBlob(
+        blob => resolve(blob ? URL.createObjectURL(blob) : null),
+        'image/jpeg', 0.9
+      );
+    });
+  }
+
   // ===== b30 图片导出 END =====
 
   // ---------- 渲染 ----------
@@ -1301,6 +1502,11 @@
       total
     } = result;
 
+    // 精确值一行：旧 <旧版> 变化量 新版 <新>，与 b30 出图完全同一版式
+    const diffPtt = newPtt - oldPtt;
+    const diffText =
+      (diffPtt >= 0 ? '+' : '-') + fmtExact(Math.abs(diffPtt));
+
     let html = `
       <div class="result-card">
 
@@ -1312,9 +1518,22 @@
           ${(Math.floor(oldPtt * 100) / 100).toFixed(2)}
         </div>
 
+        <div class="result-compare">
+          <span class="cmp-group">
+            <span class="cmp-mark">旧</span>
+            <span class="cmp-num">${fmtExact(oldPtt)}</span>
+          </span>
+
+          <span class="cmp-diff ${diffPtt >= 0 ? 'up' : 'down'}">${diffText}</span>
+
+          <span class="cmp-group">
+            <span class="cmp-num">${fmtExact(newPtt)}</span>
+            <span class="cmp-mark">新</span>
+          </span>
+        </div>
+
         <div class="result-sub">
-          精确值：${oldPtt.toFixed(6)}
-          ｜ 基于 ${b30.length} 条成绩计算
+          基于 ${b30.length} 条成绩计算
         </div>
 
         ${exportTime ? `
@@ -1392,7 +1611,7 @@
             </span>
           </td>
 
-          <td class="mono">
+          <td class="mono score-num">
             ${fmtScore(item.score)}
           </td>
 
@@ -1469,16 +1688,59 @@
           重新上传
         </button>
 
-        <!-- ===== b30 图片导出 START（放弃功能时删除本块）===== -->
+        <!-- ===== 图片导出 START（放弃功能时删除本块）===== -->
         <button
           class="btn btn-secondary"
-          id="b30ImageBtn"
+          id="scoreImageBtn"
         >
-          下载 b30 图
+          下载成绩图
         </button>
-        <!-- ===== b30 图片导出 END ===== -->
+        <!-- ===== 图片导出 END ===== -->
 
       </div>
+
+      <!-- ===== 图片样式设置 START（放弃功能时整段删除）===== -->
+      <div class="imgs-card">
+
+        <button
+          type="button"
+          class="imgs-head"
+          id="imgsToggle"
+          aria-expanded="false"
+          aria-controls="imgsBody"
+        >
+          <span class="imgs-arrow" aria-hidden="true">›</span>
+          <span>图片样式设置</span>
+          <span class="imgs-summary" id="imgsSummary"></span>
+        </button>
+
+        <div class="imgs-body" id="imgsBody" hidden>
+
+          <div class="imgs-group">
+            <button type="button" class="imgs-opt" data-orient="portrait">
+              <i class="imgs-box"></i>纵向
+            </button>
+            <button type="button" class="imgs-opt" data-orient="landscape">
+              <i class="imgs-box"></i>横向
+            </button>
+          </div>
+
+          <div class="imgs-group">
+            <button type="button" class="imgs-opt" data-overflow="1">
+              <i class="imgs-box"></i>显示 Overflow
+            </button>
+          </div>
+
+          <div class="imgs-preview-title">预览</div>
+
+          <div class="imgs-preview">
+            <img id="imgsPreview" alt="图片样式预览" hidden>
+            <div class="imgs-note" id="imgsNote"></div>
+          </div>
+
+        </div>
+      </div>
+      <!-- ===== 图片样式设置 END ===== -->
     `;
 
     resultSection.innerHTML = html;
@@ -1490,15 +1752,17 @@
       .getElementById('copyBtn')
       .addEventListener('click', () => {
 
-        const text =
-          `旧版潜力值：${(Math.floor(oldPtt * 100) / 100).toFixed(2)}\n` +
-          `新版潜力值：${(Math.floor(newPtt * 100) / 100).toFixed(2)}\n` +
-          `旧版精确值：${oldPtt.toFixed(6)}\n` +
-          `新版精确值：${newPtt.toFixed(6)}\n` +
-          (exportTime ? `数据导出时间：${exportTime}\n` : '') +
-          `B30 总和：${b30Sum.toFixed(6)}\n` +
-          `R10 总和：${r10Sum.toFixed(6)}\n` +
-          `分母：${denominator}`;
+        // 只复制两个精确值 + 导出时间（没有导出时间就两行）
+        const lines = [
+          `旧版潜力值：${oldPtt.toFixed(6)}`,
+          `新版潜力值：${newPtt.toFixed(6)}`
+        ];
+
+        if (exportTime) {
+          lines.push(`数据导出时间：${exportTime}`);
+        }
+
+        const text = lines.join('\n');
 
         navigator.clipboard
           .writeText(text)
@@ -1523,12 +1787,117 @@
           });
       });
 
-    // ===== b30 图片导出 START（放弃功能时整段删除）=====
+    // ===== 图片导出 START（放弃功能时整段删除）=====
 
+    // ---------- 图片样式设置 ----------
+    const imgsToggle = document.getElementById('imgsToggle');
+    const imgsBody = document.getElementById('imgsBody');
+    const imgsPreview = document.getElementById('imgsPreview');
+    const imgsNote = document.getElementById('imgsNote');
+    const imgsSummary = document.getElementById('imgsSummary');
+    const orientBtns = document.querySelectorAll('.imgs-opt[data-orient]');
+    const overflowBtn = document.querySelector('.imgs-opt[data-overflow]');
+
+    // 预览按「当前这份成绩」实时渲染，换版式不重画已画过的
+    // 每次重新出结果都会清空（旧数据不能留在预览里）
+    previewCache.forEach(url => {
+      if (url) URL.revokeObjectURL(url);
+    });
+    previewCache.clear();
+
+    let previewToken = 0;
+
+    const renderPreviewNow = async () => {
+      const style = styleOfImage(imgStyleState);
+      const token = ++previewToken;
+
+      const cached = previewCache.get(style);
+
+      if (cached) {
+        imgsNote.textContent = '';
+        imgsPreview.hidden = false;
+        imgsPreview.src = cached;
+        return;
+      }
+
+      imgsNote.textContent = '生成中…';
+      imgsPreview.hidden = true;
+
+      try {
+        const url = await renderImagePreview(result, exportTime, style);
+
+        if (!url) throw new Error('empty blob');
+
+        previewCache.set(style, url);
+
+        // 等待期间用户又切了别的版式：这次结果丢掉
+        if (token !== previewToken) return;
+
+        imgsPreview.src = url;
+        imgsPreview.hidden = false;
+        imgsNote.textContent = '';
+      } catch (err) {
+        console.error('[AOPC] 预览生成失败:', err);
+
+        if (token === previewToken) {
+          imgsNote.textContent = '预览生成失败，可以直接点「下载成绩图」';
+        }
+      }
+    };
+
+    // 选中态 → 勾选框样式、右上角摘要文字、预览图
+    const syncImgsSettings = () => {
+      orientBtns.forEach(b => {
+        const on = b.dataset.orient === imgStyleState.orient;
+
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+
+      overflowBtn.classList.toggle('on', imgStyleState.overflow);
+      overflowBtn.setAttribute(
+        'aria-pressed', imgStyleState.overflow ? 'true' : 'false'
+      );
+
+      imgsSummary.textContent =
+        (imgStyleState.orient === 'portrait' ? '纵向' : '横向') +
+        (imgStyleState.overflow ? ' · 含 Overflow' : ' · 不含 Overflow');
+
+      // 收着的时候不渲染，省得白跑一遍绘制
+      if (!imgsBody.hidden) renderPreviewNow();
+    };
+
+    // 「>」随展开状态旋转；展开时才渲染预览（首次会连曲绘雪碧图一起加载）
+    imgsToggle.addEventListener('click', () => {
+      const open = imgsBody.hidden;
+
+      imgsBody.hidden = !open;
+      imgsToggle.classList.toggle('open', open);
+      imgsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+
+      if (open) renderPreviewNow();
+    });
+
+    // 纵向 / 横向：同一个状态字段，天然互斥
+    orientBtns.forEach(b => {
+      b.addEventListener('click', () => {
+        imgStyleState.orient = b.dataset.orient;
+        syncImgsSettings();
+      });
+    });
+
+    overflowBtn.addEventListener('click', () => {
+      imgStyleState.overflow = !imgStyleState.overflow;
+      syncImgsSettings();
+    });
+
+    syncImgsSettings();
+
+    // ---------- 下载 ----------
     document
-      .getElementById('b30ImageBtn')
+      .getElementById('scoreImageBtn')
       .addEventListener('click', async () => {
-        const btn = document.getElementById('b30ImageBtn');
+        const btn = document.getElementById('scoreImageBtn');
         const label = btn.textContent;
 
         // 首次点击要先下载曲绘雪碧图（约 800 KB），给个反馈免得以为没反应
@@ -1536,7 +1905,7 @@
         btn.textContent = '生成中…';
 
         try {
-          await renderB30Image(result, exportTime);
+          await renderB30Image(result, exportTime, styleOfImage(imgStyleState));
         } catch (err) {
           console.error('[AOPC] 生成图片失败:', err);
           alert(MSG.unknown);
@@ -1546,7 +1915,7 @@
         }
       });
 
-    // ===== b30 图片导出 END =====
+    // ===== 图片导出 END =====
 
     // ---------- 重置 ----------
 
