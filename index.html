@@ -42,11 +42,15 @@
       <span class="summary-arrow">＋</span>
     </summary>
     <div class="guide-content">
-      <h3>你可以将本工具称作 AOPC 。</h3>
-      <h3> AOPC 用到了 Yurisaki 机器人。正如机器人作者 Rosemoe 提到的：“并不建议在任何具有 Arcaea 官方性质的动态/帖子/交流社群发送您在线查分获得的成绩图，也不建议在这些地方提及在线查分工具的存在。始终牢记：民间的查分是非正规渠道。”</h3>
-      <h3>所以也请不要在任何官方场合散布 AOPC 。</h3>
-      <p>本工具需要使用 <strong>best_scores.csv</strong> 成绩文件，可以通过 Yurisaki 机器人导出你的成绩文件（具体操作见下）。</p>
-      <p>成绩导出是 Yurisaki 根据成绩查询记录提供的非官方导出服务。本工具由个人使用 AI 制作，借助 Yurisaki 成绩导出服务实现旧算法潜力值计算功能。对于 Yurisaki 机器人使用中遇到的问题，请联系机器人作者。</p>
+      <p><strong>你可以将本工具称作 AOPC 。</strong></p>
+      <p><strong> AOPC 用到了 Yurisaki 机器人。正如机器人作者 Rosemoe 提到的：“并不建议在任何具有 Arcaea 官方性质的动态/帖子/交流社群发送您在线查分获得的成绩图，也不建议在这些地方提及在线查分工具的存在。始终牢记：民间的查分是非正规渠道。”</strong></p>
+      <p><strong>也请不要在任何官方场合散布 AOPC 。</strong></p><br>
+
+      <p>本工具需要使用 <strong>best_scores.csv</strong> 成绩文件，可以通过 Yurisaki 机器人导出你的成绩文件（具体操作见下）。</p><br>
+
+      <p>本工具有两个功能。“旧版潜力值”中，工具将会计算你的成绩在 v3.0.0 ~ v6.16.8 使用的旧版b30算法下的潜力值。“历史版本潜力值”中，你将需要指定一个版本或日期，这之后上线的曲目与谱面会被忽略，工具将计算剩余成绩按当时的定数与当时的潜力值算法得到的潜力值。</p><br>
+
+      <p>成绩导出是 Yurisaki 根据成绩查询记录提供的非官方导出服务。本工具由个人使用 AI 制作，借助 Yurisaki 成绩导出服务实现旧算法潜力值计算功能。</p>
 
       <h4>前置操作：绑定与验证</h4>
       <ol>
@@ -92,7 +96,8 @@
       <span class="summary-arrow">＋</span>
     </summary>
     <div class="guide-content">
-      <h4>尝试了生成b30图片功能。图片样式由AI设计。</h4>
+      <p><strong>尝试了生成b30图片功能。图片样式由AI设计。</strong></p>
+      <p><strong>加入了计算历史版本潜力值功能。</strong></p>
       <p>现在可以将 Yurisaki 的整段回复都粘贴进来，工具会自动识别。</p>
       <p>现在支持 .zip 文件直接拖入，无需手动解压。</p>
       <p>最近发现 Yurisaki 可能回复形如 <code>https://aya.yurisaki.top/fs/export/...</code> 的网址（这是 <code>u.yurisaki.top/</code> 最终实际进行下载的地方），也已加入支持。</p>
@@ -162,8 +167,56 @@
   </div>
 
 
+  <!-- 功能标签切换 -->
+  <nav class="tab-bar" id="tabBar" aria-label="功能切换">
+    <button type="button" class="tab-btn is-active" data-tab="old">旧版潜力值</button>
+    <button type="button" class="tab-btn" data-tab="hist">历史版本潜力值</button>
+  </nav>
+
   <div id="errorMsg"></div>
-  <div id="resultSection"></div>
+
+  <!-- 旧版潜力值 -->
+  <section class="tab-page" id="pageOld">
+    <div id="resultSection"></div>
+  </section>
+
+  <!-- 历史版本潜力值 -->
+  <section class="tab-page" id="pageHist" hidden>
+    <section class="yurisaki-panel history-panel" id="historyPanel">
+      <div class="panel-corner corner-tl"></div>
+      <div class="panel-corner corner-tr"></div>
+      <div class="panel-corner corner-bl"></div>
+      <div class="panel-corner corner-br"></div>
+
+      <div class="yurisaki-header">
+        <div>
+          <div class="yurisaki-kicker">VERSION SNAPSHOT</div>
+          <div class="yurisaki-title">按版本计算（历史时点）</div>
+        </div>
+        <div class="yurisaki-mark">◆</div>
+      </div>
+
+      <div class="yurisaki-body">
+        <div class="yurisaki-description">
+          选一个版本或日期：该版本<strong>以后</strong>上线的曲目与谱面会被忽略（只影响计算，不改动成绩文件），
+          剩余成绩按<strong>当时的定数</strong>与<strong>当时的潜力值算法</strong>重新计算。
+        </div>
+
+        <div class="history-row">
+          <select id="histVersion" class="history-select" aria-label="分界版本"></select>
+          <div class="date-wrap" id="dateWrap">
+            <input id="histDate" class="history-date" type="text" placeholder="年-月-日"
+                   autocomplete="off" spellcheck="false" inputmode="numeric" aria-label="分界日期">
+            <button type="button" id="histDatePick" class="date-pick" aria-label="选择日期">▾</button>
+            <input id="histDateNative" class="date-native" type="date" tabindex="-1" aria-hidden="true">
+          </div>
+        </div>
+
+        
+      </div>
+    </section>
+    <div id="histResult" class="history-result"></div>
+  </section>
 </div>
 
 
@@ -171,6 +224,10 @@
 <script src="jszip.min.js"></script>
 <!-- 曲名表。用 script 标签而不是 fetch：file:// 双击打开时 fetch 会被 CORS 拦，script 不会 -->
 <script src="songs.js"></script>
+<!-- 曲目版本表 / 谱面定数变化点表 / 历史时点计算逻辑（同样用 script 标签，file:// 可用） -->
+<script src="versions.js"></script>
+<script src="chart_constants.js"></script>
+<script src="history.js"></script>
 <script src="script.js"></script>
 
 <footer class="site-footer">

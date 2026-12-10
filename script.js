@@ -1,6 +1,11 @@
 (function() {
   'use strict';
 
+  // 禁用浏览器「刷新后恢复滚动位置」的行为，避免打开页面就停在底部
+  if ('scrollRestoration' in history) {
+    history.scrollRestoration = 'manual';
+  }
+
   const fileInput = document.getElementById('fileInput');
   const dropZone = document.getElementById('dropZone');
   const resultSection = document.getElementById('resultSection');
@@ -12,6 +17,109 @@
   const yurisakiStatus = document.getElementById('yurisakiStatus');
 
   const YURISAKI_PROXY = 'https://api.aozora.dpdns.org/';
+
+  // ---------- 按版本（历史时点）计算 ----------
+  const histVersion = document.getElementById('histVersion');
+  const histDate = document.getElementById('histDate');
+  const histResult = document.getElementById('histResult');
+  const histDateNative = document.getElementById('histDateNative');
+  const histDatePick = document.getElementById('histDatePick');
+
+  // 把 2017/3/9、2017-03-09、2017年3月9日、20170309 统一成 2017-03-09
+  // 解析失败返回空串
+  function normalizeDateInput(raw) {
+    const s = String(raw || '').trim();
+
+    if (!s) return '';
+
+    let m = s.match(/^(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?$/);
+
+    if (!m) m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+
+    if (!m) return '';
+
+    const y = +m[1];
+    const mo = +m[2];
+    const d = +m[3];
+
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+
+    const pad = n => String(n).padStart(2, '0');
+
+    return y + '-' + pad(mo) + '-' + pad(d);
+  }
+
+  // 只留数字，最多 8 位
+  function dateDigits(s) {
+    return String(s || '').replace(/\D/g, '').slice(0, 8);
+  }
+
+  // 8 位数字按「年-月-日」模板填进去：没输入的部分保留中文标签，连字符一直在
+  // 0 位 → 年-月-日；1 位 → 2-月-日；4 位 → 2017-月-日；5 位 → 2017-0-日；8 位 → 2017-03-09
+  function maskDate(digits) {
+    const y = digits.slice(0, 4);
+    const m = digits.slice(4, 6);
+    const d = digits.slice(6, 8);
+
+    return (y || '年') + '-' + (m || '月') + '-' + (d || '日');
+  }
+
+  // 把光标放到「前面已经有 n 个数字」的位置后面
+  function caretAfterDigits(el, text, n) {
+    let pos = 0;
+    let seen = 0;
+
+    while (pos < text.length && seen < n) {
+      if (/\d/.test(text[pos])) seen++;
+      pos++;
+    }
+
+    el.value = text;
+    el.setSelectionRange(pos, pos);
+  }
+
+  // 应用一个日期（dateStr 为 YYYY-MM-DD；空 = 清空）
+  function applyDateInput(dateStr) {
+    appliedDate = dateStr || '';
+
+    const digits = dateDigits(appliedDate);
+    histDate.value = digits ? maskDate(digits) : '';
+
+    histDateMode = appliedDate ? 'date' : 'version';
+
+    const H = window.AOPC_HISTORY;
+    const v = appliedDate && H ? H.dateToVersion(appliedDate) : null;
+
+    if (v) {
+      histVersion.value = v;
+    } else {
+      // 早于最早的版本：下拉不选中任何项（显示空白），而不是回落到「不过滤」
+      histVersion.selectedIndex = -1;
+    }
+
+    refreshHistory();
+  }
+
+  // ---------- 功能标签切换 ----------
+  const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+  const tabPages = Array.from(document.querySelectorAll('.tab-page'));
+
+  // 最近一次解析出的成绩行（历史时点重算要用）
+  let lastRows = null;
+
+  // 分界是按「版本」选还是按「日期」选（按日期时要额外考虑解禁日）
+  let histDateMode = 'version';
+
+  // 最近一次生效的日期（YYYY-MM-DD，参与计算；输入框里显示的是掩码文本）
+  let appliedDate = '';
+
+  // 最近一次历史时点结果（出图用）
+  let lastHistoryState = null;
+
+  // 历史时点出图的样式状态（与旧版 b30 独立）
+  // orient: 'portrait' | 'landscape'；overflow: 是否多画 overflow 那几行
+  const histImgState = { orient: 'portrait', overflow: true };
+  const histPreviewCache = new Map();
 
   // ---------- 事件绑定 ----------
 
@@ -334,9 +442,14 @@
 
     validateColumns(rows[0]);
 
+    lastRows = rows;
+
     const result = computeOldPtt(rows);
 
     renderResult(result, fileName, exportFileName);
+
+    // 成绩换了，历史时点的结果也要跟着重算
+    refreshHistory();
   }
 
   // ---------- 导出时间 ----------
@@ -784,6 +897,476 @@
       newDenominator,
       total: scores.length
     };
+  }
+
+  // ---------- 按版本（历史时点）计算 ----------
+
+  function historySupported() {
+    return typeof window.AOPC_HISTORY === 'object' && window.AOPC_HISTORY !== null;
+  }
+
+  function refreshHistory() {
+    if (!histResult || !histVersion) return;
+
+    if (!historySupported()) {
+      lastHistoryState = null;
+      histResult.innerHTML =
+        '<div class="history-hint">缺少 versions.js / chart_constants.js / history.js，无法按版本计算</div>';
+      return;
+    }
+
+    const H = AOPC_HISTORY;
+    const cutoff = histVersion.value || null;
+
+    // 版本 -> 日期 联动：只在「按版本选」时回填；按日期选时保留用户输入的日期
+    if (cutoff && histDateMode === 'version') {
+      const d = H.versionToDate(cutoff);
+      const disp = d ? maskDate(dateDigits(d)) : '';
+
+      if (disp && histDate.value !== disp) histDate.value = disp;
+    }
+
+    const pickDate = (histDateMode === 'date' && appliedDate) ? appliedDate : null;
+    const effDate = pickDate || (cutoff ? H.versionToDate(cutoff) : null);
+
+    // 指定的时间比现实还晚：只显示一句话
+    const now = new Date();
+    const todayStr =
+      now.getFullYear() + '-' +
+      String(now.getMonth() + 1).padStart(2, '0') + '-' +
+      String(now.getDate()).padStart(2, '0');
+
+    // 结果框里只放一段话（框本身保留，明细表/按钮/样式设置都不渲染）
+    // msg 里的 \n 会被拆成多行
+    const showBlocked = msg => {
+      lastHistoryState = null;
+
+      const lines = String(msg).split('\n');
+
+      histResult.innerHTML =
+        '<div class="result-card" style="display:flex;align-items:center;justify-content:center">' +
+        '<div style="text-align:center;font-size:22px;font-weight:700;color:#706b98">' +
+        lines.map(function (l) {
+          return '<div>' + escapeHtml(l) + '</div>';
+        }).join('') +
+        '</div></div>';
+    };
+
+    if (effDate && effDate > todayStr) {
+      showBlocked('你是未来人吗？');
+      return;
+    }
+
+    // 游戏发布日（2017-03-09）之前：还没发布，倒数天数
+    const RELEASE_DATE = '2017-03-09';
+
+    if (effDate && effDate < RELEASE_DATE) {
+      const days = Math.round(
+        (Date.parse(RELEASE_DATE + 'T00:00:00Z') -
+          Date.parse(effDate + 'T00:00:00Z')) / 86400000
+      );
+
+      showBlocked(
+        '你来的真早！\n' +
+        'Arcaea正在准备发布\n' +
+        '请稍等' + days + '天'
+      );
+      return;
+    }
+
+    // v1.1.0 以前还没有潜力值系统
+    const v110Date = H.versionToDate('1.1.0');
+    const beforeV110 =
+      (cutoff && H.compare(cutoff, '1.1.0') < 0) ||
+      (pickDate && v110Date && pickDate < v110Date);
+
+    if (beforeV110) {
+      showBlocked('v1.1.0 以前没有潜力值系统哦');
+      return;
+    }
+
+    if (!lastRows) {
+      lastHistoryState = null;
+      histResult.innerHTML =
+        '<div class="history-hint">上传成绩后，这里会显示所选时点的潜力值</div>';
+      return;
+    }
+
+    const r = H.computeAtCutoff(lastRows, cutoff, pickDate ? { date: pickDate } : null);
+
+    const dateText = cutoff ? H.versionToDate(cutoff) : null;
+    let label = cutoff
+      ? 'v' + cutoff + (dateText ? ' （' + dateText + '） ' : '')
+      : '不过滤（按当前版本计算）';
+
+    // 定数表若还停在 7.0.0 之前，现代版本的结果会偏旧，必须显式提示
+    const modernEra = !cutoff || H.compare(cutoff, '7.0.0') >= 0;
+    const staleWarning = (modernEra && !H.hasModernConstants())
+      ? '<div class="history-warn">定数表还缺 7.0.0 及之后的调整，这里会沿用 7.0.0 之前的定数，结果偏旧。</div>'
+      : '';
+
+    let alg;
+    if (r.era === 'modern') {
+      alg = '第三代算法（v7.0.0 至今）：（Best 50 + Best 10）/ 60';
+    } else if (r.era === 'legacy0') {
+      alg = '第一代算法（v1.1.0 ~ v2.6.2）：（Best 30 + Recent 10）/ 40，Recent 10 允许谱面重复计入';
+    } else {
+      alg = '第二代算法（v3.0.0 ~ v6.16.8）：（Best 30 + Recent 10）/ 40，Recent 10 不允许谱面重复计入';
+    }
+
+    // v7.0.0 起结果保留三位小数（去尾，不四舍五入）；之前保留两位
+    const pttDecimals = r.era === 'modern' ? 3 : 2;
+    const pttPow = Math.pow(10, pttDecimals);
+    const pttText = (Math.floor(r.ptt * pttPow) / pttPow).toFixed(pttDecimals);
+
+    const top = r.items.slice(0, r.modern ? 50 : 30);
+
+    let rowsHtml = '';
+    top.forEach((item, idx) => {
+      const rank = idx + 1;
+      const name = songTitle(item.songId, item.difficulty);
+      const alt = songSubtitle(item.songId);
+      const constHtml = item.constant.toFixed(1);
+
+      rowsHtml += `
+        <tr class="${rank <= 10 ? 'r10-row' : ''}">
+          <td class="mono">${rank}</td>
+          <td>${escapeHtml(name || item.songId)}${alt ? `<div class="song-alt">${escapeHtml(alt)}</div>` : ''}</td>
+          <td><span class="diff-tag ${diffClass(item.difficulty, item.songId)}">${diffName(item.difficulty, item.songId)}</span></td>
+          <td class="mono score-num">${fmtScore(item.score)}</td>
+          <td class="mono">${constHtml}</td>
+          <td class="mono" style="color:#00d4ff;font-weight:600">${item.potential.toFixed(4)}</td>
+          <td class="${item.clearType !== 0 ? 'clear-yes' : 'clear-no'}">${item.clearType !== 0 ? '✓' : '—'}</td>
+        </tr>`;
+    });
+
+    const legendLine = '<div class="legend-item"><span class="legend-dot r10"></span>前 10 名</div>';
+
+    const subLine = '基于 ' + r.keptCount + ' 条成绩计算'
+      + (cutoff ? ' · 剔除 ' + r.droppedCount + ' 条' : '');
+
+    // 出图用的状态（取前 50 条成绩，按版式铺满网格）
+    lastHistoryState = {
+      ptt: r.ptt,
+      exact: fmtExact(r.ptt),
+      decimals: pttDecimals,
+      label: label,
+      headline: cutoff
+        ? ('去掉 v' + cutoff + ' 之后的歌曲和谱面，你的潜力值还剩：')
+        : ('当前版本全部歌曲和谱面，你的潜力值：'),
+      alg: alg,
+      meta: subLine,
+      cutoff: cutoff,
+      items: r.items.slice(0, 50).map(function (it) {
+        return {
+          songId: it.songId,
+          difficulty: it.difficulty,
+          score: it.score,
+          constant: it.constant,
+          potential: it.potential,
+          songName: songTitle(it.songId, it.difficulty),
+          songNameAlt: songSubtitle(it.songId)
+        };
+      })
+    };
+
+    histResult.innerHTML = `
+      <div class="result-card">
+        <div class="result-label">潜力值</div>
+        <div class="result-value">${pttText}</div>
+        <div class="result-compare">
+          <span class="cmp-group">
+            <span class="cmp-num">${fmtExact(r.ptt)}</span>
+          </span>
+        </div>
+        <div class="result-sub">${escapeHtml(subLine)}</div>
+        <div class="result-sub" style="color:#706b98">${escapeHtml(label)} · ${escapeHtml(alg)}</div>
+        ${staleWarning}
+      </div>
+
+      <div class="table-card">
+        <div class="table-header">
+          <span>所选版本下的单曲成绩明细（按该时点潜力值排序）</span>
+          <span class="badge">Top ${top.length}</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>曲目</th><th>难度</th><th>分数</th><th>定数</th><th>潜力值</th><th>通关</th></tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+        <div class="legend">${legendLine}</div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" id="histImageBtn">下载成绩图</button>
+      </div>
+
+      <div class="imgs-card">
+        <button type="button" class="imgs-head" id="histImgsToggle" aria-expanded="false" aria-controls="histImgsBody">
+          <span class="imgs-arrow" aria-hidden="true">›</span>
+          <span>图片样式设置</span>
+          <span class="imgs-summary" id="histImgsSummary"></span>
+        </button>
+
+        <div class="imgs-body" id="histImgsBody" hidden>
+          <div class="imgs-group">
+            <button type="button" class="imgs-opt" data-orient="portrait"><i class="imgs-box"></i>纵向</button>
+            <button type="button" class="imgs-opt" data-orient="landscape"><i class="imgs-box"></i>横向</button>
+          </div>
+          <div class="imgs-group">
+            <button type="button" class="imgs-opt" data-overflow="1"><i class="imgs-box"></i>显示 Overflow</button>
+          </div>
+          <div class="imgs-preview-title">预览</div>
+          <div class="imgs-preview">
+            <img id="histImgsPreview" alt="图片样式预览" hidden>
+            <div class="imgs-note" id="histImgsNote"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // ---------- 图片样式设置（历史页独立一套状态）----------
+    const imgsToggle = document.getElementById('histImgsToggle');
+    const imgsBody = document.getElementById('histImgsBody');
+    const imgsPreview = document.getElementById('histImgsPreview');
+    const imgsNote = document.getElementById('histImgsNote');
+    const imgsSummary = document.getElementById('histImgsSummary');
+    const orientBtns = histResult.querySelectorAll('.imgs-opt[data-orient]');
+    const overflowBtn = histResult.querySelector('.imgs-opt[data-overflow]');
+
+    // 换结果时清空上一次的预览缓存
+    histPreviewCache.forEach(function (url) {
+      if (url) URL.revokeObjectURL(url);
+    });
+    histPreviewCache.clear();
+
+    let previewToken = 0;
+
+    const renderPreviewNow = async () => {
+      const style = styleOfImage(histImgState);
+      const token = ++previewToken;
+      const cached = histPreviewCache.get(style);
+
+      if (cached) {
+        imgsNote.textContent = '';
+        imgsPreview.hidden = false;
+        imgsPreview.src = cached;
+        return;
+      }
+
+      imgsNote.textContent = '生成中…';
+      imgsPreview.hidden = true;
+
+      try {
+        const url = await renderHistoryPreview(lastHistoryState, style);
+        if (!url) throw new Error('empty blob');
+        histPreviewCache.set(style, url);
+        if (token !== previewToken) return;
+        imgsPreview.src = url;
+        imgsPreview.hidden = false;
+        imgsNote.textContent = '';
+      } catch (err) {
+        console.error('[AOPC] 历史时点预览生成失败:', err);
+        if (token === previewToken) {
+          imgsNote.textContent = '预览生成失败，可以直接点「下载成绩图」';
+        }
+      }
+    };
+
+    const syncImgsSettings = () => {
+      orientBtns.forEach(function (b) {
+        const on = b.dataset.orient === histImgState.orient;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+
+      overflowBtn.classList.toggle('on', histImgState.overflow);
+      overflowBtn.setAttribute('aria-pressed', histImgState.overflow ? 'true' : 'false');
+
+      imgsSummary.textContent =
+        (histImgState.orient === 'portrait' ? '纵向' : '横向') +
+        (histImgState.overflow ? ' · 含 Overflow' : ' · 不含 Overflow');
+
+      if (!imgsBody.hidden) renderPreviewNow();
+    };
+
+    imgsToggle.addEventListener('click', () => {
+      const open = imgsBody.hidden;
+      imgsBody.hidden = !open;
+      imgsToggle.classList.toggle('open', open);
+      imgsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) renderPreviewNow();
+    });
+
+    orientBtns.forEach(function (b) {
+      b.addEventListener('click', () => {
+        histImgState.orient = b.dataset.orient;
+        syncImgsSettings();
+      });
+    });
+
+    overflowBtn.addEventListener('click', () => {
+      histImgState.overflow = !histImgState.overflow;
+      syncImgsSettings();
+    });
+
+    syncImgsSettings();
+
+    // 出图按钮（每次重渲染都要重新绑定；按当前样式出图）
+    const imgBtn = document.getElementById('histImageBtn');
+
+    if (imgBtn && lastHistoryState) {
+      imgBtn.addEventListener('click', async () => {
+        const text = imgBtn.textContent;
+        imgBtn.disabled = true;
+        imgBtn.textContent = '生成中…';
+
+        try {
+          await exportHistoryImage(lastHistoryState, styleOfImage(histImgState));
+        } catch (e) {
+          console.warn('[AOPC] 历史时点出图失败', e);
+          alert(MSG.unknown);
+        } finally {
+          imgBtn.disabled = false;
+          imgBtn.textContent = text;
+        }
+      });
+    }
+  }
+
+  function initHistoryPanel() {
+    if (!histVersion || !histDate) return;
+
+    if (!historySupported()) {
+      refreshHistory();
+      return;
+    }
+
+    const H = AOPC_HISTORY;
+    const list = H.listVersions();   // 升序
+
+    let html = '<option value="">不过滤（当前）</option>';
+    // 最新版本和「不过滤」算出来是同一个结果，不再单列
+    for (let i = list.length - 2; i >= 0; i--) {
+      const v = list[i];
+      const d = H.versionToDate(v);
+      html +=
+        '<option value="' + escapeHtml(v) + '">v' + escapeHtml(v) +
+        (d ? ' · ' + escapeHtml(d) : '') + '</option>';
+    }
+    histVersion.innerHTML = html;
+
+    // 默认「不过滤」
+    histVersion.value = '';
+
+    histVersion.addEventListener('change', () => {
+      histDateMode = 'version';
+      appliedDate = '';
+
+      // 切回「不过滤」时把日期清空，避免残留一个不生效的日期
+      if (!histVersion.value) histDate.value = '';
+
+      refreshHistory();
+    });
+
+    // 输入掩码：只收数字，最多 8 位，按「年-月-日」模板填进去
+    histDate.addEventListener('input', () => {
+      const raw = histDate.value;
+      const caret = histDate.selectionStart || 0;
+      const digitsBefore = raw.slice(0, caret).replace(/\D/g, '').length;
+
+      const digits = dateDigits(raw);
+      const text = digits ? maskDate(digits) : '';
+
+      if (raw === text) return;
+
+      // 光标按“前面有几个数字”放回去
+      caretAfterDigits(histDate, text, Math.min(digitsBefore, digits.length));
+    });
+
+    // 退格落在「年-月-日」这类标签/连字符上时，顺手把前一位数字也删掉
+    histDate.addEventListener('keydown', e => {
+      if (e.key !== 'Backspace') return;
+
+      const pos = histDate.selectionStart;
+
+      if (pos !== histDate.selectionEnd || pos === 0) return;
+
+      const prev = histDate.value[pos - 1];
+
+      if (/\d/.test(prev)) return;
+
+      e.preventDefault();
+
+      const digits = dateDigits(histDate.value);
+      const digitsBefore = histDate.value.slice(0, pos).replace(/\D/g, '').length;
+      const cut = Math.max(0, digitsBefore - 1);
+      const next = digits.slice(0, cut) + digits.slice(cut + 1);
+
+      caretAfterDigits(histDate, maskDate(next), cut);
+    });
+
+    // 文本框里的日期：失焦 / 回车时解析并应用
+    histDate.addEventListener('change', () => {
+      const norm = normalizeDateInput(histDate.value);
+
+      if (!norm) {
+        // 解析失败：还原成当前选中版本的日期（没有就清空）
+        const d = histVersion.value ? H.versionToDate(histVersion.value) : '';
+        histDate.value = d ? maskDate(dateDigits(d)) : '';
+        appliedDate = '';
+        return;
+      }
+
+      applyDateInput(norm);
+    });
+
+    // 日历按钮：打开原生日期选择器
+    histDatePick.addEventListener('click', () => {
+      if (histDateNative && histDateNative.showPicker) {
+        try {
+          histDateNative.showPicker();
+          return;
+        } catch (e) {
+          /* 某些环境不允许，退回 focus */
+        }
+      }
+
+      if (histDateNative) {
+        histDateNative.focus();
+        histDateNative.click();
+      }
+    });
+
+    // 原生选择器选了日期 -> 同步到文本框并应用
+    if (histDateNative) {
+      histDateNative.addEventListener('change', () => {
+        const val = histDateNative.value;
+
+        if (val) applyDateInput(val);
+      });
+    }
+
+    refreshHistory();
+  }
+
+  // ---------- 功能页签切换 ----------
+  // 旧版潜力值 / 历史版本潜力值共用同一份成绩（lastRows），切换只是显隐，不重新获取
+  function initTabs() {
+    const pageFor = { old: 'pageOld', hist: 'pageHist' };
+
+    tabButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.tab;
+        tabButtons.forEach(b => b.classList.toggle('is-active', b === btn));
+        tabPages.forEach(p => {
+          p.hidden = p.id !== pageFor[t];
+        });
+      });
+    });
   }
 
   // ---------- 难度名称 ----------
@@ -1485,6 +2068,249 @@
 
   // ===== b30 图片导出 END =====
 
+  // ---------- 历史时点图片导出 ----------
+  // 复用 b30 出图的曲绘雪碧图、图片字体、DIFF_HEX、drawJacket、fitText、fmtScore、fmtExact
+  // st = { ptt, exact, label, alg, meta, cutoff, items }
+  // L = IMG_STYLES 里的一套版式（b30 / b33 / w30 / w50），与旧版出图共用同一批尺寸
+  function paintHistoryImage(ctx, L, st) {
+    const SANS = '"Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
+    const SCORE = '"AOPC Urbanist", ' + SANS;
+    const NUM = '"AOPC Exo", ' + SANS;
+    const JP = '"AOPC JP", "Microsoft YaHei", sans-serif';
+
+    // v7.0.0 起 3 位小数（去尾），之前 2 位
+    const dec = st.decimals || 2;
+    const pttPow = Math.pow(10, dec);
+    const pttText = (Math.floor(st.ptt * pttPow) / pttPow).toFixed(dec);
+
+    const CARD_W = Math.floor(
+      (L.canvasW - GRID_PAD_MIN * 2 - GRID_GAP_X * (L.cols - 1)) / L.cols
+    );
+    const GRID_W = L.cols * CARD_W + GRID_GAP_X * (L.cols - 1);
+    const PAD = Math.round((L.canvasW - GRID_W) / 2);
+    const RIGHT = PAD + GRID_W;
+
+    ctx.fillStyle = '#e9eded';
+    ctx.fillRect(0, 0, L.canvasW, L.canvasH);
+
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+
+    // 页眉：竖版左对齐竖排；横版压成上方横栏（与旧版出图同款）
+    if (L.header === 'band') {
+      ctx.fillStyle = '#706b98';
+      ctx.font = '14px ' + SANS;
+      ctx.fillText(st.headline, PAD, 78);
+
+      ctx.fillStyle = '#45445d';
+      ctx.font = '200 84px ' + NUM;
+      ctx.fillText(pttText, PAD - 4, 156);
+
+      ctx.fillStyle = '#77778a';
+      ctx.font = '14px ' + NUM;
+      ctx.fillText(st.exact, PAD, 188);
+      const exactW1 = ctx.measureText(st.exact).width;
+
+      ctx.fillStyle = '#a2a3af';
+      ctx.font = '12px ' + SANS;
+      ctx.fillText(st.alg, PAD + exactW1 + 16, 188);
+
+      ctx.fillStyle = '#a2a3af';
+      ctx.font = '13px ' + SANS;
+      ctx.fillText(st.meta, PAD, 214);
+    } else {
+      ctx.fillStyle = '#706b98';
+      ctx.font = '14px ' + SANS;
+      ctx.fillText(st.headline, PAD, 112);
+
+      ctx.fillStyle = '#45445d';
+      ctx.font = '200 84px ' + NUM;
+      ctx.fillText(pttText, PAD - 4, 200);
+
+      ctx.fillStyle = '#77778a';
+      ctx.font = '14px ' + NUM;
+      ctx.fillText(st.exact, PAD, 232);
+      const exactW2 = ctx.measureText(st.exact).width;
+
+      ctx.fillStyle = '#a2a3af';
+      ctx.font = '12px ' + SANS;
+      ctx.fillText(st.alg, PAD + exactW2 + 16, 232);
+
+      ctx.fillStyle = '#a2a3af';
+      ctx.font = '14px ' + SANS;
+      ctx.fillText(st.meta, PAD, 258);
+
+      ctx.fillStyle = 'rgba(72,70,96,.18)';
+      ctx.fillRect(PAD, 292, GRID_W, 1);
+    }
+
+    // 卡片网格
+    const JACKET = L.cardH - CARD_PAD * 2;
+    const TX = CARD_PAD + JACKET + 12;
+    const TW = CARD_W - TX - CARD_PAD;
+
+    // 第 row 行卡片顶边 y（overflow 起始行往下让出 OVERFLOW 分隔线）
+    const rowY = row => {
+      let y = L.gridTop + row * (L.cardH + GRID_GAP_Y);
+      if (L.overflowFrom !== null && row >= L.overflowFrom) {
+        y += L.dividerH - GRID_GAP_Y;
+      }
+      return y;
+    };
+
+    // OVERFLOW 分隔线（成绩不足撑起 overflow 时不画，免得空一行）
+    if (L.overflowFrom !== null && st.items.length > L.overflowFrom * L.cols) {
+      const blockTop = rowY(L.overflowFrom - 1) + L.cardH;
+      const lineY = blockTop + Math.round(L.dividerH / 2);
+
+      ctx.textAlign = 'left';
+      ctx.font = '300 12px ' + SCORE;
+      ctx.fillStyle = '#9a99a8';
+      ctx.fillText('OVERFLOW', PAD, lineY + 4);
+
+      const labelW = ctx.measureText('OVERFLOW').width;
+      const lineStart = PAD + labelW + 12;
+
+      ctx.fillStyle = 'rgba(72,70,96,.18)';
+      ctx.fillRect(lineStart, lineY, RIGHT - lineStart, 1);
+    }
+
+    for (let i = 0; i < L.cols * L.rows; i++) {
+      const item = st.items[i];
+      if (!item) continue;
+
+      const col = i % L.cols;
+      const row = Math.floor(i / L.cols);
+      const x = PAD + col * (CARD_W + GRID_GAP_X);
+      const y = rowY(row);
+      const rank = i + 1;
+      const isTop = rank <= 10;
+      const diffColor = DIFF_HEX[diffClass(item.difficulty, item.songId)] || '#6f6a91';
+
+      ctx.fillStyle = isTop ? '#f0eef7' : '#f4f6f5';
+      ctx.fillRect(x, y, CARD_W, L.cardH);
+      ctx.fillStyle = diffColor;
+      ctx.fillRect(x, y, 4, L.cardH);
+      ctx.strokeStyle = 'rgba(72,70,96,.18)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, CARD_W - 1, L.cardH - 1);
+
+      drawJacket(ctx, x + 12, y + 12, JACKET, jacketSpec(item.songId, item.difficulty));
+
+      const tx = x + TX;
+
+      ctx.textAlign = 'right';
+      ctx.font = '700 12px ' + NUM;
+      ctx.fillStyle = isTop ? '#706b98' : '#a2a3af';
+      ctx.fillText('#' + String(rank).padStart(2, '0'), x + CARD_W - 12, y + L.rankY);
+
+      ctx.textAlign = 'left';
+      ctx.font = '15px ' + SANS;
+      ctx.fillStyle = '#45445d';
+      ctx.fillText(fitText(ctx, item.songName || item.songId, TW - 34), tx, y + L.nameY);
+
+      if (item.songNameAlt) {
+        ctx.fillStyle = '#9a99a8';
+        ctx.font = '12px ' + JP;
+        ctx.fillText(fitText(ctx, item.songNameAlt, TW), tx, y + L.altY);
+      }
+
+      const tagW = 38;
+      const tagH = L.tagH;
+      const tagY = y + L.tagY;
+      ctx.fillStyle = diffColor;
+      ctx.fillRect(tx, tagY, tagW, tagH);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 10px ' + NUM;
+      ctx.textAlign = 'center';
+      ctx.fillText(diffName(item.difficulty, item.songId), tx + tagW / 2, tagY + tagH - 4);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#77778a';
+      ctx.font = '12px ' + NUM;
+      ctx.fillText(item.constant.toFixed(1), tx + tagW + 8, tagY + tagH - 4);
+
+      ctx.fillStyle = '#45445d';
+      ctx.font = '300 ' + L.scoreSize + 'px ' + SCORE;
+      ctx.fillText(fmtScore(item.score), tx, y + L.scoreY);
+
+      ctx.fillStyle = '#b9b8c8';
+      ctx.font = L.labelSize + 'px ' + SANS;
+      ctx.fillText('潜力值', tx, y + L.pttY);
+      const labelW = ctx.measureText('潜力值').width;
+
+      ctx.fillStyle = '#706b98';
+      ctx.font = '700 ' + L.pttSize + 'px ' + NUM;
+      ctx.fillText(item.potential.toFixed(4), tx + labelW + 8, y + L.pttY);
+    }
+
+    // 页脚
+    const footY = rowY(L.rows - 1) + L.cardH + FOOT_GAP;
+    ctx.fillStyle = 'rgba(72,70,96,.18)';
+    ctx.fillRect(PAD, footY, GRID_W, 1);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#a2a3af';
+    ctx.font = '13px ' + SANS;
+    ctx.fillText('aopc.aozora.dpdns.org', RIGHT, footY + 28);
+  }
+
+  // 建画布（导出 2 倍 / 预览 1 倍）
+  async function makeHistoryCanvas(st, style, scale) {
+    const L = IMG_STYLES[style] || IMG_STYLES.b30;
+
+    await Promise.all([loadJacketSprite(), loadImageFonts()]);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(L.canvasW * scale);
+    canvas.height = Math.round(L.canvasH * scale);
+
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    paintHistoryImage(ctx, L, st);
+
+    return canvas;
+  }
+
+  async function exportHistoryImage(st, style) {
+    const canvas = await makeHistoryCanvas(st, style, IMG_SCALE);
+
+    const dec = st.decimals || 2;
+    const pttPow = Math.pow(10, dec);
+    const pttText = (Math.floor(st.ptt * pttPow) / pttPow).toFixed(dec);
+
+    const name = '历史时点-' + (st.cutoff || '当前') + '-' + pttText + '.jpg';
+
+    canvas.toBlob(blob => {
+      if (!blob) {
+        alert(MSG.unknown);
+        return;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }, 'image/jpeg', 0.92);
+  }
+
+  // 设置栏预览：1 倍图，返回 objectURL
+  async function renderHistoryPreview(st, style) {
+    const canvas = await makeHistoryCanvas(st, style, 1);
+
+    return new Promise(resolve => {
+      canvas.toBlob(
+        blob => resolve(blob ? URL.createObjectURL(blob) : null),
+        'image/jpeg', 0.9
+      );
+    });
+  }
+
   // ---------- 渲染 ----------
 
   function renderResult(result, fileName, exportFileName) {
@@ -1926,6 +2752,10 @@
         resultSection.style.display = 'none';
         resultSection.innerHTML = '';
 
+        // 历史时点的成绩也要一起清掉
+        lastRows = null;
+        refreshHistory();
+
         errorMsg.style.display = 'none';
         errorMsg.textContent = '';
 
@@ -1957,6 +2787,12 @@
   // ---------- 启动 ----------
   // 页面一打开就把曲名表拉下来，玩家拖文件时通常已经就绪
   loadSongMeta();
+
+  // 版本下拉在页面加载时就可用（不依赖成绩）
+  initHistoryPanel();
+
+  // 旧版潜力值 / 历史版本潜力值 两个页签切换
+  initTabs();
 
   // ---------- 开发辅助：网址后加 ?debug 即可在控制台查看全部报错文案 ----------
   if (/(?:^|[?&])debug(?:=|&|$)/.test(location.search)) {

@@ -565,3 +565,140 @@ tbody tr.r10-row:hover{background:rgba(112,105,157,.19)}
 @font-face{font-family:"AOPC Exo";src:url("fonts/Exo-SemiBold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:block}
 @font-face{font-family:"AOPC Urbanist";src:url("fonts/Urbanist.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:block}
 @font-face{font-family:"AOPC JP";src:url("fonts/L2-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:block}
+/* ---------- 按版本（历史时点）计算 ---------- */
+
+.history-row{display:flex;gap:10px;align-items:stretch}
+
+.history-select,
+.history-date{
+  height:43px;
+  padding:0 14px;
+  color:#55536e;
+  background:rgba(248,249,248,.78);
+  border:1px solid rgba(72,70,98,.2);
+  outline:none;
+  font:12px Consolas,"SF Mono",monospace;
+  letter-spacing:.12em;
+  transition:border-color .2s ease,box-shadow .2s ease,background .2s ease;
+}
+
+.history-select{flex:1;min-width:0;cursor:pointer}
+.history-date{flex:0 0 auto;min-width:158px}
+
+/* 日期框：用文本输入框 + 日历按钮。
+   原生 input[type=date] 的分段占位跟随系统区域（本机显示 yyyy/mm/日），
+   换成文本框后 placeholder 可以固定成「年/月/日」 */
+.date-wrap{position:relative;display:flex;flex:0 0 auto}
+.date-wrap .history-date{flex:1;min-width:158px;padding-right:34px;cursor:text}
+.date-pick{
+  position:absolute;right:1px;top:1px;bottom:1px;width:32px;
+  display:flex;align-items:center;justify-content:center;
+  border:0;background:transparent;color:#9a99a8;font-size:11px;
+  cursor:pointer;transition:color .2s ease;
+}
+.date-pick:hover{color:#5d5880}
+.date-native{
+  position:absolute;right:0;top:0;width:32px;height:100%;
+  opacity:0;pointer-events:none;border:0;padding:0;margin:0;
+}
+
+.history-select:hover,
+.history-date:hover{border-color:rgba(92,87,128,.35)}
+
+.history-select:focus,
+.history-date:focus{
+  border-color:rgba(92,87,128,.58);
+  background:rgba(255,255,255,.9);
+  box-shadow:0 0 0 3px rgba(112,105,157,.08);
+}
+
+.history-result{margin-top:14px}
+
+.history-hint{
+  color:var(--faint);
+  font:11px "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  letter-spacing:.06em;
+}
+
+.history-card{
+  padding:16px 18px;
+  border:1px solid rgba(82,80,107,.16);
+  background:rgba(255,255,255,.55);
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);
+}
+
+.history-cap{
+  color:var(--violet);
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.2em;
+}
+
+.history-ptt{
+  margin-top:4px;
+  color:#4f4d68;
+  font-family:"AOPC Exo",Consolas,monospace;
+  font-size:clamp(38px,7vw,54px);
+  line-height:1;
+  font-weight:300;
+}
+
+.history-exact{
+  margin-top:2px;
+  color:var(--faint);
+  font:11px Consolas,"SF Mono",monospace;
+  letter-spacing:.1em;
+}
+
+.history-alg{
+  margin-top:9px;
+  color:#65637a;
+  font:11px "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+}
+
+.history-meta{
+  margin-top:4px;
+  color:var(--faint);
+  font:11px "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+}
+.history-warn{
+  margin-top:8px;
+  padding:6px 10px;
+  color:#8a5a12;
+  background:rgba(255,238,205,.7);
+  border-left:2px solid #d8a24a;
+  font:11px "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  line-height:1.5;
+}
+/* ---------- 功能页签切换 ---------- */
+
+.tab-bar{
+  display:flex;
+  gap:10px;
+  margin:14px 0;
+}
+
+.tab-btn{
+  flex:1;
+  height:44px;
+  padding:0 16px;
+  border:1px solid var(--line);
+  background:rgba(255,255,255,.5);
+  color:var(--faint);
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:.2em;
+  cursor:pointer;
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%);
+  transition:color .18s ease, background .18s ease, border-color .18s ease;
+}
+
+.tab-btn:hover{color:var(--ink);background:rgba(255,255,255,.8)}
+
+.tab-btn.is-active{
+  color:#fff;
+  background:linear-gradient(90deg,#666180,#78729d);
+  border-color:transparent;
+}
+
+.tab-page[hidden]{display:none}
