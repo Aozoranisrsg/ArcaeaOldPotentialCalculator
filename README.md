@@ -1,8 +1,11 @@
 # Arcaea旧版潜力值计算器
 
+这里的内容已经过时，但是我懒得改，请移步在线网页查看最新内容。
+
 感觉还是对旧版潜力值比较有概念，所以用AI搓了一个网页小工具，可以上传Arcaea成绩文件（CSV）计算旧版潜力值（b30）。
 
-[在线使用](https://aozoranisrsg.github.io/ArcaeaOldPotentialCalculator/)
+[在线使用（个人网站）](https://aopc.aozora.dpdns.org/)
+[在线使用（GitHub Page）](https://aozoranisrsg.github.io/ArcaeaOldPotentialCalculator/)
 
 ## 获取成绩文件
 
