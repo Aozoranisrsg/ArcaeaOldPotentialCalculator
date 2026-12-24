@@ -573,5 +573,10 @@ window.AOPC_SONG_VERSIONS = {
   "yourvoiceso": {"b": ["1.1.0", "2017-06-02"]},
   "yozakurafubuki": {"b": ["1.5.2", "2017-11-24"]},
   "zephyrlast": {"b": ["6.11.2", "2025-12-24"]},
-  "$meta": {"source": "wikiwiki.jp/arcaea アップデート履歴", "count": 569, "difficultyOverrides": 50, "unlockOverrides": 3}
+  "bittertimes": {"b": ["7.3.10", "2026-12-24"]},
+  "dancingmoon": {"b": ["7.3.10", "2026-12-24"]},
+  "macchitodoncho": {"b": ["7.3.10", "2026-12-24"]},
+  "everything": {"b": ["7.3.10", "2026-12-24"]},
+  "raiden": {"b": ["7.3.10", "2026-12-24"]},
+  "$meta": {"source": "wikiwiki.jp/arcaea アップデート履歴", "count": 574, "difficultyOverrides": 50, "unlockOverrides": 3}
 };
